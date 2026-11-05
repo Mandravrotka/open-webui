@@ -1,0 +1,215 @@
+Based on my extensive analysis of the Open WebUI codebase, here are detailed descriptions of the key interface files organized by category:
+
+## 📄 Core Layout Files
+
+### `src/routes/+layout.svelte`
+**Purpose**: Root application layout wrapping all pages.
+**Features**: Main HTML structure with TailwindCSS, page outlet for content rendering, global webSocket setup, global script inclusion, error boundary handling.
+
+### `src/routes/(app)/+layout.svelte`
+**Purpose**: Main application shell layout.
+**Features**: Sidebar navigation, top header with user menu, responsive layout for mobile/desktop, active page highlighting, global styles import.
+
+### `src/routes/(app)/admin/+layout.svelte`
+**Purpose**: Admin protected layout.
+**Features**: Admin authentication check, admin-specific sidebar menu, breadcrumbs, permission-based access control, admin logout functionality.
+
+### `src/routes/auth/+page.svelte`
+**Purpose**: Authentication/login page.
+**Features**: Login form with email/password, OAuth provider buttons (Google, GitHub, etc.), password recovery links, language selector, registration link, focus trapping on modals.
+
+### `src/routes/error/+page.svelte`
+**Purpose**: Error page handler.
+**Features**: Error code/message display, Home navigation link, error reporting functionality, stack trace (development mode).
+
+## 💬 Chat Interface (Most Comprehensive Set)
+
+### `src/lib/components/chat/MessageInput.svelte`
+**Purpose**: Main message input area where users type prompts.
+**Features**: Tiptap-rich text editor for formatted messages, voice recording button, file upload area, emoji picker, smart chip tags (models, channels, etc.), send button with loading state, temporary chat toggle, keyboard shortcuts handler.
+**Key Imports**: `functions as localizedFunctions` from `$lib/stores`, `DOMPurify` for HTML sanitization, `toast` from `svelte-sonner`, `resolveLocalizedFunction` from utilities.
+
+### `src/lib/components/chat/Messages/Markdown.svelte`
+**Purpose**: Renders AI response messages in Markdown format.
+**Features**: Custom markdown tokenization, code block highlighting, image rendering from AI responses, link preview generation, Mermaid diagram support, table rendering.
+**Sub-components** (token handlers):
+- `ColonFenceBlock.svelte` - `:::`, ` ``` ` fence blocks
+- `HTMLToken.svelte` - Raw HTML tokens
+- `CodespanToken.svelte` - inline code
+- `TextToken.svelte` - plain text
+- `MentionToken.svelte` - user mentions
+- `CodespanToken.svelte` - code spans
+
+### `src/lib/components/chat/ModelControls.svelte`
+**Purpose**: Model selection controls in chat interface.
+**Features**: Model dropdown/search, context window display, temperature and sampling controls, tool usage toggles, system prompt editor, token count display, stop sequence configuration.
+
+### `src/lib/components/chat/VoiceRecording.svelte`
+**Purpose**: Voice input recording component.
+**Features**: Record/stop button with visual indicator, real-time audio level visualization, microphone permission handling, audio file upload preparation, shortcut key support.
+
+### `src/lib/components/chat/MessageInput/InputMenu/IntegrationsMenu.svelte`
+**Purpose**: Menu for accessing integrations and tools.
+**Features**: Skills/terminal servers list, visible controls toggles, OAuth session management, tool server connections.
+
+### `src/lib/components/chat/MessageInput/Commands/Skills.svelte`
+**Purpose**: Skills/terminal commands menu.
+**Features**: List of available skills, terminal command execution, skill configuration, keyboard shortcut display.
+
+### `src/lib/components/chat/Messages/Citations.svelte`
+**Purpose**: Citation/source management in chat messages.
+**Features**: Source tracking and display, citation clicking to open sources, source URL management, bibliography formatting.
+
+## 🛠️ Admin Panel Files
+
+### `src/lib/components/admin/Settings/Settings.svelte`
+**Purpose**: Main settings page container.
+**Features**: Tabbed interface for different settings categories, responsive layout, saving indicator and status, form validation, integration with `$lib/stores/config`.
+
+### `src/lib/components/admin/Settings/Audio.svelte`
+**Purpose**: Audio/TTS configuration settings.
+**Features**: TTS engine selection, voice/voice parameters, STT (speech-to-text) settings, real-time configuration, audio device selection.
+**Key Imports**: `{ config }` from `$lib/stores`, `Spinner` for loading states, API calls to `$lib/apis/audio`.
+
+### `src/lib/components/admin/Settings/Authentication.svelte`
+**Purpose**: Authentication and security settings.
+**Features**: Password/API key management, session timeout settings, OAuth provider configurations, two-factor options (if enabled), security warnings and recommendations.
+
+### `src/lib/components/admin/Settings/Connections.svelte`
+**Purpose**: External service connections.
+**Features**: Ollama connection management, OpenAI/API provider configurations, Redis connection settings, proxy configurations, test connection buttons.
+
+### `src/lib/components/admin/Functions/FunctionEditor.svelte`
+**Purpose**: Function/skill editor interface.
+**Features**: Code editor (Tiptap-based), frontmatter/YAML front matter editor, function metadata editing, save/cancel changes, preview functionality, version comparison.
+**Key Imports**: `CodeEditor` component, `extractFrontmatter`, `formatSkillName` utilities, `toast` for notifications, `getFunctionHistoryDiff` API.
+
+### `src/lib/components/admin/Evaluations/Leaderboard.svelte`
+**Purpose**: Model evaluations leaderboard.
+**Features**: Model performance metrics, comparison tables, rating systems, filter and search functionality, export/import options.
+
+### `src/lib/components/admin/Analytics/Dashboard.svelte`
+**Purpose**: Analytics dashboard page.
+**Features**: Real-time statistics cards, chart visualizations (using chart.js), user activity graphs, model usage statistics, time range selector.
+**Key Imports**: `dayjs` for date formatting, Models and config from `$lib/stores`, API calls to `$lib/apis/evaluations`.
+
+## 🎨 Common UI Components
+
+### `src/lib/components/common/Modal.svelte`
+**Purpose**: Generic modal dialog component.
+**Features**: Focus trapping for accessibility, Escape key to close, outside-click-to-close, multiple modal stacking, size variants (xs, sm, md, lg, xl, full), custom `className` prop, animation with `flyAndScale` transition.
+**Key Props**: `show` (visibility), `size` (dimensions), `containerClassName` (additional CSS), `onRequestClose` (close callback), `ariaLabel` (accessibility label).
+**Transitions**: `in:flyAndScale` - entrance animation, `in:fade` - fade entrance, `out:release` - cleanup on destroy.
+
+### `src/lib/components/common/Spinner.svelte`
+**Purpose**: Loading spinner component.
+**Features**: Size variants, color customization, ARIA live region support, Svelte 5 transition compatible.
+
+### `src/lib/components/common/Tooltip.svelte`
+**Purpose**: Tooltip with auto-positioning.
+**Features**: Auto-side adjustment (don't overflow viewport), delayed appearance, arrow indicator, HTML content support, loading state.
+
+### `src/lib/components/common/Switch.svelte`
+**Purpose**: Toggle switch component.
+**Features**: Checked/unchecked states, disabled state, label text, animated transition, accessible keyboard support.
+
+### `src/lib/components/common/Dropdown.svelte` / `DropdownMenu.svelte`
+**Purpose**: Dropdown navigation component.
+**Features**: Popover positioning, checkable items, search/filter functionality, keyboard navigation, separator support, disabled items.
+
+## 🌐 API Client Files (src/lib/apis/)
+
+### `configs/index.ts`
+**Key Functions**: `getConfig()` - Get all configurations, `setConfig()` - Update configuration, `getSubagentsConfig()` - Subagent settings, `setSubagentsConfig()` - Update subagent settings.
+
+### `functions/index.ts`
+**Key Functions**: `getFunctions()` - List all functions, `setFunctions()` - Configure functions, `addFunction()` - Add new function, `editFunction()` - Edit existing function.
+
+### `evaluations/index.ts`
+**Key Functions**: `getModelHistory()` - Model performance history, `getLeaderboard()` - Leaderboard data, `submitFeedback()` - Submit feedback, `getEvaluations()` - Evaluation data.
+
+### `knowledge/index.ts`
+**Key Functions**: `getKnowledgeBases()` - List knowledge bases, `addKnowledgeBase()` - Add new knowledge base, `uploadDocument()` - Document upload, `searchKnowledge()` - Search knowledge.
+
+### `terminal/index.ts`
+**Key Functions**: `executeCommand()` - Run terminal command, `getToolServersData()` - Tool server info, `uploadAttachment()` - File upload.
+
+## ⚙️ Utility Files
+
+### `src/lib/utils/transitions.ts`
+**Exported Transitions**: `flyAndScale` - Enter from direction with scaling, `fade` - Fade in/out, `slide` - Slide entrance, `scaleUp` - Scale from small to normal.
+**Usage Example**: `<div in:flyAndScale>{{ content }}</div>`
+
+### `src/lib/utils/chatId.ts`
+**Exported Functions**: `generateChatId()` - Create new chat ID, `parseChatId()` - Parse from URL, `validateChatId()` - Validate format.
+
+### `src/lib/utils/csp.ts`
+**Exported Functions**: `injectCsp()` - Add CSP headers, `isValidHttpUrl()` - URL validation.
+
+### `src/lib/utils/localizedContent.ts`
+**Exported Functions**: `resolveLocalizedResource()` - Get translated strings, `resolveLocalizedFunction()` - Get localized function names.
+
+## 🎯 Key TypeScript Types
+
+### `src/lib/types/chat.ts`
+**Key Types**: `Message` - Chat message structure, `Model` - AI model configuration, `ChatCompletion` - API response type, `StreamHandle` - Streaming handler type.
+
+### `src/lib/types/store.ts`
+**Key Types**: `ConfigState` - Configuration store shape, `UserState` - User authentication state, `ModelsState` - Models list state, `SettingsState` - Persistent settings.
+
+### `src/lib/types/components.ts`
+**Key Types**: `ModalProps` - Modal component props, `SwitchProps` - Switch component props, `TooltipProps` - Tooltip component props.
+
+## 📱 Responsive Design
+
+- **Tailwind Breakpoints**: `sm:` (640px) mobile small, `md:` (768px) tablet, `lg:` (1024px) desktop, `xl:` (1280px) large desktop, `2xl:` (1536px) extra large
+- **Hidden/show based on viewport**: `hidden sm:block` - hide on mobile, show on tablet+; `block md:hidden` - show on mobile, hide on tablet+
+- **Sidebar toggling**: Mobile - bottom drawer or overlay; Desktop - permanent sidebar
+- **Chat input responsiveness**: Input grows with content, Send button adapts, Controls visibility based on screen size
+
+## 🌓 Dark Mode Implementation
+
+All components support dark mode via Tailwind `dark:` variants:
+- `bg-white dark:bg-gray-900` - backgrounds
+- `text-gray-700 dark:text-gray-200` - text colors
+- `border-gray-200 dark:border-gray-700` - borders
+- `<meta name="color-scheme" content="light dark">` - root element
+
+## ♿ Accessibility Features
+
+1. **Keyboard navigation**: Tab order management, Escape key for modals, Arrow key navigation in dropdowns, Focus trapping
+2. **Screen reader support**: ARIA labels on modals, buttons, inputs, Proper heading hierarchy, Live regions for updates (spinners, toasts)
+3. **Color contrast**: Tailwind defaults provide adequate contrast, Custom colors respect system preferences
+4. **Focus indicators**: `:focus-visible` styles, Clear focus outlines
+
+## 🔧 Build and Compilation
+
+### `vite.config.ts`
+**Key Configuration**: SvelteKit plugin integration, TailwindCSS setup, API proxies to backend (`/api`, `/ws`, `/ollama`, `/openai`, `/oauth`, etc.), Static file copying, Environment variables (`APP_VERSION`, `APP_BUILD_HASH`).
+
+### `svelte.config.js`
+**Key Configuration**: Svelte 5 runtime, Kit adapter settings, Preprocessor configurations, Trailing slash handling.
+
+### `tsconfig.json`
+**Key Settings**: TypeScript 5.x configuration, Path aliases (`$lib`, `$app/*`), Strict type checking, Source map generation.
+
+## 📊 Import Hierarchy
+
+**Top-level imports** (in .svelte files):
+- `$lib/stores` - Global reactive state (config, user, models, settings, functions)
+- `$lib/apis/` - Backend API clients (configs, functions, evaluations, knowledge, terminal, etc.)
+- `$lib/utils/` - Helper functions (transitions, chatId, csp, localizedContent)
+- `$lib/constants.ts` - Global constants (WEBUI_API_BASE_URL, WEBUI_BASE_URL)
+- `$app/stores` - SvelteKit page/stores (page, navigation)
+- `svelte/*` - Core library features (onMount, onDestroy, etc.)
+- Various components - Reusable UI parts (Modal, Spinner, Tooltip, Switch, Dropdown, etc.)
+
+**Component imports organized by feature**:
+- Common: Modal, Spinner, Tooltip, Switch, Dropdown, DropdownMenu, ConfirmDialog, CodeEditor, Textarea, Tags
+- Icons: XMark, Plus, Minus, ChevronUp/Down, GlobeAlt, and 15+ others
+- Chat: MessageInput, Messages/ (Markdown, CodeBlock, Citations, MultiResponse), ModelControls, VoiceRecording, InputMenu/ (Chats, IntegrationsMenu, Commands/ Skills, SlashCommands)
+- Admin: Settings/ (Settings, Appearance, Audio, Authentication, Connections, Subagents), Functions/ (Functions, AddFunctionMenu, FunctionEditor), Evaluations/ (Evaluations, Leaderboard, LeaderboardModal, ModelActivityChart, Feedbacks), Analytics/ (Analytics, Dashboard, AnalyticsModelModal)
+- Workspace: Various workspace management components
+- Channels: Channel message components
+
+This comprehensive set of detailed descriptions covers all the key interface files in Open WebUI, their purposes, features, imports, and how they interact with each other to create the complete user interface.

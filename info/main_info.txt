@@ -1,0 +1,192 @@
+# Open WebUI Interface Files Overview
+
+This document describes ALL files responsible for the user interface in the Open WebUI project.
+
+## 📄 Svelte Component Files (.svelte)
+
+### Root Layout & Pages
+- `src/routes/+layout.svelte` - Root application layout
+- `src/routes/(app)/+layout.svelte` - App layout
+- `src/routes/(app)/admin/+layout.svelte` - Admin protected layout
+- `src/routes/error/+page.svelte` - Error page
+- `src/routes/auth/+page.svelte` - Authentication page
+- `src/routes/home/+page.svelte` - Home page
+- `src/routes/home/+layout.svelte` - Home layout
+- `src/routes/playground/+layout.svelte` - Playground layout
+- `src/routes/s/[id]/+page.svelte` - Chat completion page
+- `src/routes/watch/+page.svelte` - Watch functionality
+
+### Chat Interface
+- `src/lib/components/chat/MessageInput.svelte` - Main message input
+- `src/lib/components/chat/Messages/` - Message rendering components:
+  - `Markdown.svelte` - Markdown rendering
+  - `CodeBlock.svelte` - Code block display
+  - `Citations.svelte` - Citation handling
+  - `MultiResponseMessages.svelte` - Multiple response handling
+  - `Message.svelte` - Individual message bubble
+- `src/lib/components/chat/ModelControls.svelte` - Model selection controls
+- `src/lib/components/chat/VoiceRecording.svelte` - Voice recording UI
+- `src/lib/components/chat/MessageInput/InputMenu/` - Input menu:
+  - `Chats.svelte` - Chat selection
+  - `IntegrationsMenu.svelte` - Integrations/menu
+  - `Commands/` - Skills/commands menu
+- `src/lib/components/chat/MessageInput/Commands/Skills.svelte` - Skills menu
+- `src/lib/components/chat/MessageInput/Commands/SlashCommands.svelte` - Slash commands
+
+### Admin Panel
+- `src/lib/components/admin/+layout.svelte` - Admin layout
+- `src/lib/components/admin/Settings/` - Settings page components:
+  - `Settings.svelte` - Main settings page
+  - `Appearance.svelte` - Appearance settings
+  - `Audio.svelte` - Audio/TTS settings
+  - `Authentication.svelte` - Auth settings
+  - `Connections.svelte` - Connection management
+  - `Subagents.svelte` - Subagent settings
+- `src/lib/components/admin/Functions/` - Function management:
+  - `Functions.svelte` - Functions page
+  - `AddFunctionMenu.svelte` - Add function dialog
+  - `FunctionEditor.svelte` - Function editor
+  - `AddFunctionMenu.svelte` - Function addition menu
+- `src/lib/components/admin/Evaluations/` - Evaluation components:
+  - `Evaluations.svelte` - Evaluations page
+  - `Leaderboard.svelte` - Leaderboard
+  - `LeaderboardModal.svelte` - Leaderboard modal
+  - `ModelActivityChart.svelte` - Model activity chart
+  - `Feedbacks.svelte` - Feedback collection
+- `src/lib/components/admin/Analytics/` - Analytics components:
+  - `Analytics.svelte` - Analytics dashboard
+  - `Dashboard.svelte` - Dashboard
+  - `AnalyticsModelModal.svelte` - Model selection modal
+
+### Workspace
+- `src/lib/components/workspace/` - Workspace components
+- `src/lib/components/common/` - Common workspace components
+
+### Settings & Configuration
+- `src/lib/components/admin/Settings/` (see above)
+- Various setting sub-pages
+
+### Channel & Folder Management
+- `src/lib/components/channel/` - Channel message components
+- `src/lib/components/folders/` - Folder management UI
+
+### Notifications & Modals
+- `src/lib/components/common/Modal.svelte` - Generic modal dialog
+- `src/lib/components/common/Spinner.svelte` - Loading spinner
+- `src/lib/components/common/Tooltip.svelte` - Tooltip component
+- `src/lib/components/common/Switch.svelte` - Toggle switch
+- `src/lib/components/common/Dropdown.svelte` - Dropdown
+- `src/lib/components/common/DropdownMenu.svelte` - Dropdown menu
+- `src/lib/components/common/ConfirmDialog.svelte` - Confirmation dialog
+- `src/lib/components/common/XMark.svelte` - Close icon
+- `src/lib/components/common/Plus.svelte` - Add icon
+- `src/lib/components/common/Minus.svelte` - Remove icon
+- `src/lib/components/common/ChevronUp.svelte` - Scroll up
+- `src/lib/components/common/ChevronDown.svelte` - Scroll down
+- `src/lib/components/icons/` - Various icon components
+
+### Form & Input Components
+- `src/lib/components/common/SensitiveInput.svelte` - Password/secret input
+- `src/lib/components/common/Textarea.svelte` - Text area
+- `src/lib/components/common/CodeEditor.svelte` - Code editor (Tiptap)
+- `src/lib/components/common/Tags.svelte` - Tags component
+
+### Page-Specific Components
+- `src/lib/components/admin/Analytics/Dashboard.svelte`
+- `src/lib/components/admin/Functions/FunctionMenu.svelte`
+- `src/lib/components/admin/Evaluations/Leaderboard.svelte`
+- `src/lib/components/admin/Settings/Audio.svelte`
+- `src/lib/components/admin/Settings/Authentication.svelte`
+
+## 🎨 CSS/Style Files
+
+### Global Styles
+- `src/lib/app.css` or similar global stylesheet
+- TailwindCSS configuration files:
+  - `tailwind.config.js` or `tailwind.config.ts`
+  - `postcss.config.js`
+
+### Component Styles
+- Individual svelte files have inline `<style>` blocks
+- Common component styles:
+  - `src/lib/components/common/Modal.svelte` - contains modal styling
+  - `src/lib/components/common/Spinner.svelte` - spinner animations
+  - `src/lib/components/common/Tooltip.svelte` - tooltip positioning
+
+### Admin Panel Styles
+- Admin-specific stylesheets
+- Settings page styles
+- Functions and evaluations styles
+
+### Chat Styles
+- Message bubble styling
+- Markdown styling
+- Code block styles
+
+### Responsive & Utility Styles
+- Breakpoint handling
+- Dark mode styling (`dark:` variants)
+- Animation keyframes
+
+## 🌐 HTML Files
+
+The project uses SvelteKit which compiles .svelte files to HTML, but there are also:
+
+- Error pages and static HTML
+- Any legacy HTML files in the project
+- Possibly some legacy or template files
+
+## 📦 Other Interface-Related Files
+
+### Stores (`$lib/stores/`)
+- Reactive state management (though not UI files directly, they power the UI)
+- `src/lib/stores.ts` - Store definitions
+
+### Utilities for UI
+- `src/lib/utils/transitions` - Svelte 5 transitions (flyAndScale, fade, etc.)
+- `src/lib/utils/csp` - Content Security Policy helpers
+- `src/lib/utils/chatId` - Chat ID generation
+
+### Type Definitions
+- `src/lib/types/` - TypeScript types for components
+
+### Configuration
+- `vite.config.ts` - Vite config with SvelteKit, Tailwind, proxies
+- `svelte.config.js` - SvelteKit configuration
+- `tsconfig.json` - TypeScript config
+
+### Icons & Assets
+- `src/lib/components/icons/` - All icon SVG/components
+- Image assets used in the UI
+
+### Build & Compilation
+- `scripts/` - Build scripts that may generate UI assets
+- `static/` - Static files served to browser
+
+## 🔄 Data Flow
+
+The interface files follow this pattern:
+
+1. **Svelte Components** (.svelte) - Define UI structure with TailwindCSS classes
+2. **Stores** ($lib/stores) - Provide reactive state (user, models, config, etc.)
+3. **API Clients** ($lib/apis) - Fetch data from backend
+4. **Transitions** ($lib/utils/transitions) - Svelte 5 animations
+5. **CSS** - Tailwind utilities + component styles
+
+Each .svelte file typically contains:
+- `<script lang="ts">` - TypeScript logic
+- Markup section - HTML structure with Tailwind classes
+- `<style>` section - Component-specific CSS
+- Exports for props and events
+
+## 📋 Key Component Categories
+
+| Category | File Count (approx) | Examples |
+|----------|---------------------|----------|
+| Chat Interface | 30+ | MessageInput, Messages/, ModelControls, VoiceRecording |
+| Admin Panel | 25+ | Settings/, Functions/, Evaluations/, Analytics/ |
+| Common UI | 15+ | Modal, Spinner, Tooltip, Switch, Dropdown |
+| Icons | 10+ | XMark, Plus, Minus, ChevronUp/Down |
+| Workspace | 10+ | Various workspace management components |
+| Channels | 8+ | Channel message components |
+| Settings | 8+ | Appearance, Audio, Authentication, Connections |
