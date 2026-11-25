@@ -586,7 +586,10 @@ async def delegate(
             ]
         )
         if result.get('status') == 'completed':
-            lines.append(result.get('summary') or 'Subagent completed without a final summary.')
+            summary = result.get('summary') or 'Subagent completed without a final summary.'
+            if len(summary) > 6000:
+                summary = summary[:6000] + ' [отчёт сокращён; полный текст — в чате суб-агента ' + chat_id + ']'
+            lines.append(summary)
         elif result.get('status') == 'interrupted':
             lines.append('The subagent was interrupted before completing.')
             if result.get('summary'):
@@ -637,10 +640,16 @@ async def delegate(
                         or any(entry is parent_message for entry in get_message_list(updated_messages, message_id))
                     )
                 ]
+                # если ответ ещё пишется, отчёт вставляем под ним, иначе он окажется выше текущего ответа
+                streaming_parent = parent_message is not None and parent_message.get('done') is False
                 result_parent_id = (
-                    max(done_assistants, key=lambda message: message.get('timestamp', 0)).get('id')
-                    if done_assistants
-                    else parent_message_id
+                    parent_message_id
+                    if streaming_parent
+                    else (
+                        max(done_assistants, key=lambda message: message.get('timestamp', 0)).get('id')
+                        if done_assistants
+                        else parent_message_id
+                    )
                 )
                 pending_message['parentId'] = result_parent_id
                 if await has_active_tasks(request.app.state.redis, parent_chat_id):
