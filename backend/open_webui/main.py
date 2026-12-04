@@ -156,6 +156,7 @@ from open_webui.routers import (
     auths,
     automations,
     calendar,
+    chain,
     channels,
     chats,
     configs,
@@ -894,6 +895,7 @@ app.include_router(users.router, prefix='/api/v1/users', tags=['users'])
 app.include_router(apps.router, prefix='/api/v1/apps', tags=['apps'])
 app.include_router(channels.router, prefix='/api/v1/channels', tags=['channels'])
 app.include_router(chats.router, prefix='/api/v1/chats', tags=['chats'])
+app.include_router(chain.router, prefix='/api/v1/chats', tags=['chain'])
 app.include_router(notes.router, prefix='/api/v1/notes', tags=['notes'])
 app.include_router(search.router, prefix='/api/v1/search', tags=['search'])
 
