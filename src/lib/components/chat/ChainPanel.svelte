@@ -30,353 +30,6 @@
 	let limitDays = 15;
 	let limitPrice = 24000;
 
-	// Фикстура в форме read-API: state + counts + nodes + offers + candidates + transitions.
-	// Проекции под ограничение здесь — то, что в финале посчитает сервер и вернёт
-	// в state.optimization.projections; вид только выбирает готовую проекцию.
-	const demoSnapshot = {
-		chat_id: 'prototype',
-		stamp: '2 мин назад',
-		data_changed_at: 0,
-		mode: 'customer',
-		state: {
-			optimization: {
-				param: 'price',
-				result: {
-					cost_rub: 25100,
-					days: 19,
-					gaps: 2,
-					incomplete: 2,
-					partial: true,
-					feasible: true,
-					computed_at: 0,
-					critical_path: ['Термоэлемент / Сопло / Круг стальной'],
-					comparisons: [],
-					by_node: {},
-					transitions: []
-				}
-			}
-		},
-		projections: {
-			base: { cost_rub: 25100, days: 19, feasible: true, changed: [] },
-			by_days: [
-				{
-					max_days: 18,
-					cost_rub: 25696,
-					days: 15,
-					feasible: true,
-					changed: [
-						{
-							node: 'Сопло',
-							from: 'Полимер-Литьё',
-							to: 'СтанкоДеталь',
-							price_delta: 596,
-							days_delta: -4,
-							why: 'токарная быстрее'
-						}
-					]
-				},
-				{
-					max_days: 14,
-					cost_rub: 26596,
-					days: 13,
-					feasible: true,
-					changed: [
-						{
-							node: 'Сопло',
-							from: 'Полимер-Литьё',
-							to: 'СтанкоДеталь',
-							price_delta: 596,
-							days_delta: -4,
-							why: 'токарная быстрее'
-						},
-						{
-							node: 'Термоэлемент',
-							from: 'Сварка-Про',
-							to: 'Сборка-Сервис',
-							price_delta: 900,
-							days_delta: -2,
-							why: 'сборка на месте'
-						}
-					]
-				}
-			],
-			by_price: []
-		},
-		counts: { nodes: 14, operations: 10, enterprises: 7, gaps: 2 },
-		enterprises: [
-			{
-				id: 'plast',
-				name: 'ООО «Пласт-Форма»',
-				city: 'Казань',
-				layer: 'supply',
-				state: 'buy',
-				ops: [{ part: 'Лист АБС 2 мм', op: '4 позиции', price: '9 500 ₽', days: '2 дн' }],
-				foot: 'лист 2 мм · партия от 5 кг'
-			},
-			{
-				id: 'metall',
-				name: 'ООО «Металл-Киров»',
-				city: 'Киров',
-				layer: 'supply',
-				state: 'buy',
-				ops: [{ part: 'Круг стальной 45', op: 'Сопло · термопара', price: '4 450 ₽', days: '2 дн' }],
-				foot: '89 ₽/кг · отпуск от 10 кг'
-			},
-			{
-				id: 'krepezh',
-				name: 'ООО «Крепёж-Опт»',
-				city: 'Москва',
-				layer: 'supply',
-				state: 'buy',
-				ops: [{ part: 'Заклёпка 3×5,37', op: '6 шт', price: '5,40 ₽', days: '2 дн' }],
-				foot: '1,10 ₽/шт · отпуск от 50 шт'
-			},
-			{
-				id: 'polimer',
-				name: 'ООО «Полимер-Литьё»',
-				city: 'Киров',
-				layer: 'process',
-				state: 'make',
-				ops: [
-					{ part: 'Фланец', op: 'литьё · обрезка · чистовая', price: '1 346 ₽', days: '9 дн' },
-					{ part: 'Кожух', op: 'литьё · обрезка · чистовая', price: '1 606 ₽', days: '11 дн' },
-					{ part: 'Пропеллер', op: 'литьё · обрезка', price: '—', days: '—', gap: true },
-					{ part: 'Крышка-гнездо', op: 'литьё · обрезка · чистовая', price: '1 800 ₽', days: '10 дн' }
-				],
-				foot: '4 позиции · 2 752 ₽ без пробела'
-			},
-			{
-				id: 'stanko',
-				name: 'ООО «СтанкоДеталь»',
-				city: 'Киров',
-				layer: 'process',
-				state: 'make',
-				ops: [{ part: 'Сопло', op: 'токарная · токарная · сверление', price: '1 804 ₽', days: '12 дн' }],
-				foot: '1 250 ₽/ч · 1,44 ч'
-			},
-			{
-				id: 'termo',
-				name: 'АО «ТермоМаш»',
-				city: 'Тула',
-				layer: 'process',
-				state: 'make',
-				ops: [{ part: 'Термопара', op: 'термообработка', price: '1 400 ₽', days: '6 дн' }],
-				foot: 'закалка + отпуск · партия 20 кг'
-			},
-			{
-				id: 'svarka',
-				name: 'ООО «Сварка-Про»',
-				city: 'Киров',
-				layer: 'assembly',
-				state: 'make',
-				ops: [{ part: 'Термоэлемент', op: 'сборка 7 позиций', price: '3 200 ₽', days: '5 дн' }],
-				foot: 'сборка · сварка · контроль'
-			}
-		],
-		transitions: [
-			{
-				from: 'Казань',
-				to: 'Киров',
-				km: '400 км',
-				price: '9 500 ₽',
-				days: '2 дн',
-				carrier: 'ООО «Волга-Транс»',
-				state: 'ok'
-			},
-			{
-				from: 'Москва',
-				to: 'Киров',
-				km: '1 200 км',
-				price: '18 000 ₽',
-				days: '3 дн',
-				carrier: 'ООО «ТрансЛайн»',
-				state: 'ok'
-			},
-			{
-				from: 'Тула',
-				to: 'Киров',
-				km: '1 000 км',
-				price: '—',
-				days: '—',
-				carrier: 'перевозчик не найден',
-				state: 'gap'
-			}
-		],
-		nodes: [
-			{ d: 0, item: 'Термоэлемент', qty: '×1', state: 'make', price: '—', days: '19', kids: true },
-			{ d: 1, item: 'Фланец', qty: '×1', state: 'make', price: '1 346 ₽', days: '9', kids: true },
-			{
-				d: 2,
-				item: 'Лист АБС',
-				qty: '×1',
-				state: 'buy',
-				price: '26 ₽',
-				days: '6',
-				note: 'Полимер-Снаб · Киров'
-			},
-			{
-				d: 1,
-				item: 'Кожух',
-				qty: '×1',
-				state: 'make',
-				price: '1 606 ₽',
-				days: '11',
-				kids: true,
-				cmp: 'купить 380 ₽'
-			},
-			{
-				d: 2,
-				item: 'Лист АБС',
-				qty: '×1',
-				state: 'buy',
-				price: '26 ₽',
-				days: '6',
-				note: 'Полимер-Снаб · Киров'
-			},
-			{ d: 1, item: 'Пропеллер', qty: '×1', state: 'gap', price: '—', days: '—', kids: true },
-			{
-				d: 2,
-				item: 'Лист АБС',
-				qty: '×1',
-				state: 'gap',
-				price: '—',
-				days: '—',
-				note: 'нет предложения — пробел'
-			},
-			{
-				d: 1,
-				item: 'Крышка-гнездо',
-				qty: '×1',
-				state: 'make',
-				price: '1 800 ₽',
-				days: '10',
-				kids: true
-			},
-			{
-				d: 2,
-				item: 'Лист АБС',
-				qty: '×1',
-				state: 'buy',
-				price: '26 ₽',
-				days: '6',
-				note: 'Полимер-Снаб · Киров'
-			},
-			{ d: 1, item: 'Сопло', qty: '×1', state: 'make', price: '1 804 ₽', days: '12', kids: true },
-			{
-				d: 2,
-				item: 'Круг стальной',
-				qty: '×1',
-				state: 'buy',
-				price: '4,45 ₽',
-				days: '2',
-				note: 'Металл-Киров · Киров'
-			},
-			{ d: 1, item: 'Термопара', qty: '×1', state: 'make', price: '1 400 ₽', days: '6', kids: true },
-			{
-				d: 2,
-				item: 'Стальной пруток',
-				qty: '×1',
-				state: 'buy',
-				price: '4,45 ₽',
-				days: '2',
-				note: 'Металл-Киров · Киров'
-			},
-			{
-				d: 1,
-				item: 'Заклёпка ГОСТ 12641-80',
-				qty: '×6',
-				state: 'buy',
-				price: '5,40 ₽',
-				days: '2',
-				note: 'Крепёж-Опт · Москва'
-			}
-		],
-		offers: [
-			{
-				node: 'Фланец',
-				company: 'ООО «Полимер-Литьё»',
-				city: 'Киров',
-				price: '1 346 ₽',
-				days: '9 дн',
-				basis: 'карточка: литьё АБС, партия 50 шт',
-				sel: true
-			},
-			{
-				node: 'Кожух',
-				company: 'ООО «Полимер-Литьё»',
-				city: 'Киров',
-				price: '380 ₽',
-				days: '10 дн',
-				basis: 'готовое изделие по спецификации',
-				sel: false
-			},
-			{
-				node: 'Заклёпка',
-				company: 'ООО «Крепёж-Опт»',
-				city: 'Москва',
-				price: '1,10 ₽/шт',
-				days: '2 дн',
-				basis: 'прайс: заклёпка 3×5,37',
-				sel: true
-			}
-		],
-		candidates: [
-			{
-				op: 'Токарная черновая',
-				node: 'Сопло',
-				company: 'ООО «СтанкоДеталь»',
-				city: 'Киров',
-				price: '1 250 ₽/ч × 0,8 ч',
-				days: '2 дн',
-				basis: 'ставка участка',
-				sel: true,
-				limits: 'Ø до 380 мм — ок'
-			},
-			{
-				op: 'Токарная чистовая',
-				node: 'Сопло',
-				company: 'ИП Кузьминых «Токарка-43»',
-				city: 'Киров',
-				price: '1 100 ₽/ч × 0,6 ч',
-				days: '1 дн',
-				basis: 'прайс по участкам',
-				sel: false,
-				limits: 'точность IT8 — ок'
-			},
-			{
-				op: 'Термообработка',
-				node: 'Термопара',
-				company: 'АО «ТермоМаш»',
-				city: 'Тула',
-				price: '350 ₽/кг × 4 кг',
-				days: '6 дн',
-				basis: 'карточка: закалка от 350 ₽/кг',
-				sel: true,
-				limits: 'партия 20 кг — ок'
-			},
-			{
-				op: 'Литьё',
-				node: 'Пропеллер',
-				company: '—',
-				city: '—',
-				price: '—',
-				days: '—',
-				basis: 'предложений нет',
-				sel: false,
-				limits: 'пробел'
-			}
-		],
-		bars: [
-			{ name: 'Пласт-Форма', value: '9 500 ₽', pct: 100, color: 'bg-blue-500' },
-			{ name: 'Полимер-Литьё', value: '4 752 ₽', pct: 50, color: 'bg-violet-500' },
-			{ name: 'Металл-Киров', value: '4 450 ₽', pct: 47, color: 'bg-blue-500' },
-			{ name: 'Сварка-Про', value: '3 200 ₽', pct: 34, color: 'bg-violet-500' },
-			{ name: 'СтанкоДеталь', value: '1 804 ₽', pct: 19, color: 'bg-violet-500' },
-			{ name: 'ТермоМаш', value: '1 400 ₽', pct: 15, color: 'bg-violet-500' },
-			{ name: 'Крепёж-Опт', value: '5 ₽', pct: 1, color: 'bg-blue-500' }
-		],
-		gapList: ['Пропеллер / Лист АБС — нет предложения', 'Тула → Киров — перевозчик не найден']
-	};
 
 	const views: { id: View; label: string }[] = [
 		{ id: 'net', label: 'Сеть' },
@@ -765,7 +418,7 @@
 				: loadError
 					? emptySnapshot(chatId)
 					: emptySnapshot(chatId)
-			: demoSnapshot;
+			: emptySnapshot(chatId);
 
 	$: ent = snapshot.enterprises;
 	$: legs = snapshot.transitions;
@@ -930,7 +583,7 @@
 	<div class="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
 		{#if !live && chatId}
 			<div class="mt-6 text-center text-[13px] text-gray-400 dark:text-gray-500">
-				{#if loading}Читаем цепочку…{:else if loadError}Цепочка недоступна.{:else}Цепочка ещё не построена — начните с кнопки «Построить цепочку».{/if}
+				{#if loading}Читаем цепочку…{:else if loadError}Цепочка недоступна.{:else}Цепочка ещё не построена — начните с кнопки «Создать цепочку».{/if}
 			</div>
 		{:else if view === 'net'}
 			<div class="mt-2 flex items-center justify-between gap-2">
@@ -956,8 +609,8 @@
 			</div>
 
 			{#if netMode === 'graph'}
-				<div class="mt-2 rounded-xl border border-gray-200 bg-gray-50 p-1 dark:border-gray-800 dark:bg-gray-850">
-					<ChainGraph {ent} {selectedEnt} onSelect={toggleEnt} />
+				<div class="mt-2 rounded-xl border border-gray-200 bg-gray-50 p-2 dark:border-gray-800 dark:bg-gray-850">
+					<ChainGraph {ent} transitions={legs} {selectedEnt} onSelect={toggleEnt} />
 				</div>
 				<button
 					class="mt-2 w-full rounded-lg border border-gray-200 py-1 text-[13px] text-gray-500 transition hover:bg-gray-50 dark:border-gray-700 dark:text-gray-400 dark:hover:bg-gray-800"
@@ -1233,7 +886,7 @@
 				</div>
 				<div class="flex min-h-0 flex-1 gap-4 overflow-auto p-4">
 					<div class="mx-auto w-full min-w-[420px] max-w-[480px] flex-1">
-						<ChainGraph {ent} {selectedEnt} onSelect={toggleEnt} />
+						<ChainGraph {ent} transitions={legs} {selectedEnt} onSelect={toggleEnt} />
 					</div>
 					<div class="w-64 shrink-0">
 						{#if selectedEnt}
