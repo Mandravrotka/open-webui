@@ -20,7 +20,7 @@
 
 	let largeScreen = false;
 	let activeTab: Tab = 'chain';
-	let chainWidth = 380;
+	let chainWidth = 530;
 
 	$: hasMessages = history?.messages && Object.keys(history.messages).length > 0;
 	$: if ($showControls && $showChainPanel) showChainPanel.set(false);

@@ -323,6 +323,7 @@
 						/>
 					{/if}
 
+					<div class="flex flex-col gap-0.5">
 					{#if $user?.role === 'admin' || ($user?.permissions.chat?.controls ?? true)}
 						<Tooltip content={$i18n.t('Controls')}>
 							<button
@@ -351,6 +352,7 @@
 								</button>
 							</Tooltip>
 					{/if}
+					</div>
 				</div>
 			</div>
 		</div>

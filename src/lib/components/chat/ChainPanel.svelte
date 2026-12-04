@@ -184,8 +184,8 @@
 <div class="flex h-full min-h-0 flex-col text-gray-700 dark:text-gray-300">
 	<!-- Шапка: режим, свежесть, итоги. Отдельного переключателя темы нет. -->
 	<div class="shrink-0 px-3 pb-1 pt-2">
-		<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-gray-500 dark:text-gray-400">
-			<span class="rounded-full border border-gray-200 px-2 py-0.5 text-[11px] dark:border-gray-700">
+		<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[14px] text-gray-500 dark:text-gray-400">
+			<span class="rounded-full border border-gray-200 px-2 py-0.5 text-[13px] dark:border-gray-700">
 				Сторонний заказчик
 			</span>
 			<span class="inline-flex items-center gap-1">
@@ -208,18 +208,18 @@
 		</div>
 
 		{#if view === 'net'}
-			<div class="mt-2 grid grid-cols-3 gap-2 rounded-lg bg-gray-50 px-2 py-1.5 text-[12px] dark:bg-gray-850">
+			<div class="mt-2 grid grid-cols-3 gap-2 rounded-lg bg-gray-50 px-2 py-1.5 text-[14px] dark:bg-gray-850">
 				<div>
-					<div class="text-[10px] uppercase tracking-wide text-gray-400">Стоимость</div>
+					<div class="text-[12px] uppercase tracking-wide text-gray-400">Стоимость</div>
 					<div class="font-semibold tabular-nums">≈ 25 100 ₽</div>
-					<div class="text-[10px] text-amber-600 dark:text-amber-400">неполно</div>
+					<div class="text-[12px] text-amber-600 dark:text-amber-400">неполно</div>
 				</div>
 				<div>
-					<div class="text-[10px] uppercase tracking-wide text-gray-400">Срок</div>
+					<div class="text-[12px] uppercase tracking-wide text-gray-400">Срок</div>
 					<div class="font-semibold tabular-nums">≈ 19 дн</div>
 				</div>
 				<div>
-					<div class="text-[10px] uppercase tracking-wide text-gray-400">Пробелы</div>
+					<div class="text-[12px] uppercase tracking-wide text-gray-400">Пробелы</div>
 					<div class="font-semibold tabular-nums text-red-600 dark:text-red-400">{result.gaps}</div>
 				</div>
 			</div>
@@ -229,8 +229,8 @@
 	<div class="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
 		{#if view === 'net'}
 			<div class="mt-2 flex items-center justify-between gap-2">
-				<div class="text-[11px] uppercase tracking-wide text-gray-400">Сеть производств</div>
-				<div class="inline-flex overflow-hidden rounded-md border border-gray-200 text-[11px] dark:border-gray-700">
+				<div class="text-[13px] uppercase tracking-wide text-gray-400">Сеть производств</div>
+				<div class="inline-flex overflow-hidden rounded-md border border-gray-200 text-[13px] dark:border-gray-700">
 					<button
 						class="px-2 py-1 {netMode === 'graph'
 							? 'bg-gray-100 font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-200'
@@ -255,7 +255,7 @@
 					<ChainGraph {ent} {selectedEnt} onSelect={toggleEnt} />
 				</div>
 				<button
-					class="mt-2 w-full rounded-lg border border-gray-200 py-1 text-[11px] text-gray-500 transition hover:bg-gray-50 dark:border-gray-700 dark:text-gray-400 dark:hover:bg-gray-800"
+					class="mt-2 w-full rounded-lg border border-gray-200 py-1 text-[13px] text-gray-500 transition hover:bg-gray-50 dark:border-gray-700 dark:text-gray-400 dark:hover:bg-gray-800"
 					on:click={() => (graphExpanded = true)}
 				>
 					Развернуть схему
@@ -266,11 +266,11 @@
 					{#if sel}
 						<div class="mt-2 rounded-xl border border-gray-200 bg-gray-50 p-2 dark:border-gray-800 dark:bg-gray-850">
 							<div class="flex items-baseline gap-2">
-								<b class="text-[12.5px]">{sel.name}</b>
-								<span class="text-[11px] text-gray-500 dark:text-gray-400">{sel.city}</span>
+								<b class="text-[14.5px]">{sel.name}</b>
+								<span class="text-[13px] text-gray-500 dark:text-gray-400">{sel.city}</span>
 							</div>
 							{#each sel.ops as op}
-								<div class="mt-1 flex items-baseline justify-between gap-2 text-[11.5px]">
+								<div class="mt-1 flex items-baseline justify-between gap-2 text-[13.5px]">
 									<span class="min-w-0 truncate {op.gap ? 'text-red-600 dark:text-red-400' : ''}">{op.part}</span>
 									<span class="shrink-0 tabular-nums text-gray-500 dark:text-gray-400">{op.price} · {op.days}</span>
 								</div>
@@ -278,13 +278,13 @@
 						</div>
 					{/if}
 				{:else}
-					<div class="mt-2 text-[11px] text-gray-400 dark:text-gray-500">
+					<div class="mt-2 text-[13px] text-gray-400 dark:text-gray-500">
 						Нажмите на предприятие, чтобы увидеть операции.
 					</div>
 				{/if}
 			{:else}
 				{#each layers as layer (layer.id)}
-					<div class="mb-1.5 mt-3 flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-gray-400 first:mt-2 dark:text-gray-500">
+					<div class="mb-1.5 mt-3 flex items-center gap-1.5 text-[13px] uppercase tracking-wide text-gray-400 first:mt-2 dark:text-gray-500">
 						{layer.title}<span class="text-gray-300 dark:text-gray-600">{ent.filter((e) => e.layer === layer.id).length}</span>
 					</div>
 					{#each ent.filter((e) => e.layer === layer.id) as e (e.id)}
@@ -292,36 +292,36 @@
 							<div class="flex items-start gap-1.5">
 								<span class="mt-1 size-1.5 shrink-0 rounded-full {dotFor(e.state)}"></span>
 								<div class="min-w-0">
-									<div class="truncate text-[13px] font-semibold leading-tight">{e.name}</div>
-									<div class="text-[11px] text-gray-500 dark:text-gray-400">{e.city}</div>
+									<div class="truncate text-[15px] font-semibold leading-tight">{e.name}</div>
+									<div class="text-[13px] text-gray-500 dark:text-gray-400">{e.city}</div>
 								</div>
-								<span class="ml-auto shrink-0 rounded-full border border-gray-200 px-1.5 py-0.5 text-[10px] text-gray-500 dark:border-gray-700 dark:text-gray-400">
+								<span class="ml-auto shrink-0 rounded-full border border-gray-200 px-1.5 py-0.5 text-[12px] text-gray-500 dark:border-gray-700 dark:text-gray-400">
 									{labelFor(e.state)}
 								</span>
 							</div>
 							<div class="mt-1.5 space-y-0.5">
 								{#each e.ops as op}
-									<div class="grid grid-cols-[1fr_auto_auto] items-baseline gap-x-2 text-[12px]">
+									<div class="grid grid-cols-[1fr_auto_auto] items-baseline gap-x-2 text-[14px]">
 										<div class="min-w-0">
 											<div class="truncate font-medium {op.gap ? 'text-red-600 dark:text-red-400' : ''}">{op.part}</div>
-											<div class="truncate text-[10.5px] text-gray-500 dark:text-gray-400">{op.op}{op.gap ? ' · пробел' : ''}</div>
+											<div class="truncate text-[12.5px] text-gray-500 dark:text-gray-400">{op.op}{op.gap ? ' · пробел' : ''}</div>
 										</div>
 										<div class="text-right tabular-nums text-gray-700 dark:text-gray-300">{op.price}</div>
 										<div class="min-w-[34px] text-right tabular-nums text-gray-500 dark:text-gray-400">{op.days}</div>
 									</div>
 								{/each}
 							</div>
-							<div class="mt-1.5 border-t border-dashed border-gray-200 pt-1 text-[10.5px] text-gray-500 dark:border-gray-700 dark:text-gray-400">
+							<div class="mt-1.5 border-t border-dashed border-gray-200 pt-1 text-[12.5px] text-gray-500 dark:border-gray-700 dark:text-gray-400">
 								{e.foot}
 							</div>
 						</div>
 					{/each}
 					{#if layer.id === 'supply'}
-						<div class="mb-1.5 mt-3 flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-gray-400 dark:text-gray-500">
+						<div class="mb-1.5 mt-3 flex items-center gap-1.5 text-[13px] uppercase tracking-wide text-gray-400 dark:text-gray-500">
 							Перевозки<span class="text-gray-300 dark:text-gray-600">{legs.length}</span>
 						</div>
 						{#each legs as l}
-							<div class="mb-1.5 rounded-lg border border-dashed px-2 py-1.5 text-[11.5px] {l.state === 'gap' ? 'border-red-400 bg-red-50/50 text-red-600 dark:border-red-500 dark:bg-red-950/20 dark:text-red-400' : 'border-gray-300 dark:border-gray-700'}">
+							<div class="mb-1.5 rounded-lg border border-dashed px-2 py-1.5 text-[13.5px] {l.state === 'gap' ? 'border-red-400 bg-red-50/50 text-red-600 dark:border-red-500 dark:bg-red-950/20 dark:text-red-400' : 'border-gray-300 dark:border-gray-700'}">
 								<div class="flex items-center gap-1">
 									<b>{l.from}</b><span class="text-gray-400">→</span><b>{l.to}</b>
 									<span class="ml-auto text-gray-500 dark:text-gray-400">{l.km}</span>
@@ -333,18 +333,18 @@
 						{/each}
 					{/if}
 				{/each}
-				<div class="mt-1 text-[10.5px] text-gray-400 dark:text-gray-500">
+				<div class="mt-1 text-[12.5px] text-gray-400 dark:text-gray-500">
 					Внутри Кирова — без перевозки: перемещение входит в операцию.
 				</div>
 			{/if}
 		{:else if view === 'tree'}
 			<div class="mt-2 overflow-hidden rounded-xl border border-gray-200 dark:border-gray-800">
-				<div class="flex items-center justify-between bg-gray-50 px-2 py-1.5 text-[10px] uppercase tracking-wide text-gray-400 dark:bg-gray-850 dark:text-gray-500">
+				<div class="flex items-center justify-between bg-gray-50 px-2 py-1.5 text-[12px] uppercase tracking-wide text-gray-400 dark:bg-gray-850 dark:text-gray-500">
 					<span>Состав изделия</span><span>₽ · дн</span>
 				</div>
 				{#each tree as n}
 					<div
-						class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 border-t border-gray-100 py-1.5 pr-2 text-[12px] dark:border-gray-800"
+						class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 border-t border-gray-100 py-1.5 pr-2 text-[14px] dark:border-gray-800"
 						style="padding-left: {8 + n.d * 12}px"
 					>
 						<div class="flex items-start gap-1.5">
@@ -354,7 +354,7 @@
 									{n.kids ? '▾ ' : ''}{n.item}
 									{#if n.qty !== '×1'}<span class="text-gray-400"> {n.qty}</span>{/if}
 								</div>
-								<div class="text-[10.5px] text-gray-500 dark:text-gray-400">
+								<div class="text-[12.5px] text-gray-500 dark:text-gray-400">
 									{#if n.note}{n.note}{/if}
 									{#if n.cmp} · <span class="text-gray-400">{n.cmp}</span>{/if}
 								</div>
@@ -362,12 +362,12 @@
 						</div>
 						<div class="shrink-0 text-right tabular-nums">
 							<div class="leading-snug">{n.price}</div>
-							<div class="text-[10.5px] text-gray-500 dark:text-gray-400">{n.days} дн</div>
+							<div class="text-[12.5px] text-gray-500 dark:text-gray-400">{n.days} дн</div>
 						</div>
 					</div>
 				{/each}
 			</div>
-			<div class="mt-1.5 flex flex-wrap gap-3 text-[10px] text-gray-400 dark:text-gray-500">
+			<div class="mt-1.5 flex flex-wrap gap-3 text-[12px] text-gray-400 dark:text-gray-500">
 				<span class="inline-flex items-center gap-1"><span class="size-1.5 rounded-full bg-blue-500"></span>куплено</span>
 				<span class="inline-flex items-center gap-1"><span class="size-1.5 rounded-full bg-violet-500"></span>производим</span>
 				<span class="inline-flex items-center gap-1"><span class="size-1.5 rounded-full bg-red-500"></span>пробел</span>
@@ -375,28 +375,28 @@
 		{:else if view === 'sum'}
 			<div class="mt-2 grid grid-cols-2 gap-2">
 				<div class="rounded-lg border border-gray-200 bg-gray-50 p-2 dark:border-gray-800 dark:bg-gray-850">
-					<div class="text-[10px] uppercase tracking-wide text-gray-400">Стоимость</div>
-					<div class="text-[18px] font-semibold tabular-nums">≈ 25 100 ₽</div>
-					<div class="text-[10px] text-amber-600 dark:text-amber-400">неполно: 2 пробела</div>
+					<div class="text-[12px] uppercase tracking-wide text-gray-400">Стоимость</div>
+					<div class="text-[20px] font-semibold tabular-nums">≈ 25 100 ₽</div>
+					<div class="text-[12px] text-amber-600 dark:text-amber-400">неполно: 2 пробела</div>
 				</div>
 				<div class="rounded-lg border border-gray-200 bg-gray-50 p-2 dark:border-gray-800 dark:bg-gray-850">
-					<div class="text-[10px] uppercase tracking-wide text-gray-400">Срок</div>
-					<div class="text-[18px] font-semibold tabular-nums">≈ 19 дн</div>
-					<div class="text-[10px] text-gray-500 dark:text-gray-400">критический путь</div>
+					<div class="text-[12px] uppercase tracking-wide text-gray-400">Срок</div>
+					<div class="text-[20px] font-semibold tabular-nums">≈ 19 дн</div>
+					<div class="text-[12px] text-gray-500 dark:text-gray-400">критический путь</div>
 				</div>
 			</div>
 			<div class="mt-2 rounded-lg border border-gray-200 bg-gray-50 p-2 dark:border-gray-800 dark:bg-gray-850">
-				<div class="text-[12px] font-semibold">Критический путь</div>
-				<div class="mt-1 text-[12px] text-gray-600 dark:text-gray-400">
+				<div class="text-[14px] font-semibold">Критический путь</div>
+				<div class="mt-1 text-[14px] text-gray-600 dark:text-gray-400">
 					Круг стальной <span class="text-gray-400">→</span> Сопло <span class="text-gray-400">→</span> Термоэлемент
 				</div>
-				<div class="text-[11px] text-gray-500 dark:text-gray-400">2 + 12 + 5 = 19 дн</div>
+				<div class="text-[13px] text-gray-500 dark:text-gray-400">2 + 12 + 5 = 19 дн</div>
 			</div>
 			<div class="mt-2 rounded-lg border border-gray-200 bg-gray-50 p-2 dark:border-gray-800 dark:bg-gray-850">
-				<div class="text-[12px] font-semibold">По предприятиям</div>
+				<div class="text-[14px] font-semibold">По предприятиям</div>
 				{#each bars as b}
 					<div class="mt-1.5">
-						<div class="flex items-baseline justify-between gap-2 text-[11.5px]">
+						<div class="flex items-baseline justify-between gap-2 text-[13.5px]">
 							<span class="text-gray-600 dark:text-gray-400">{b.name}</span>
 							<b class="font-medium text-gray-500 tabular-nums dark:text-gray-400">{b.value}</b>
 						</div>
@@ -407,47 +407,47 @@
 				{/each}
 			</div>
 			<div class="mt-2 rounded-lg border border-gray-200 bg-gray-50 p-2 dark:border-gray-800 dark:bg-gray-850">
-				<div class="flex items-center gap-1.5 text-[12px] font-semibold">
+				<div class="flex items-center gap-1.5 text-[14px] font-semibold">
 					Пробелы
-					<span class="rounded-full border border-red-300 px-1.5 py-0.5 text-[9.5px] text-red-600 dark:border-red-500 dark:text-red-400">{result.gaps}</span>
+					<span class="rounded-full border border-red-300 px-1.5 py-0.5 text-[11.5px] text-red-600 dark:border-red-500 dark:text-red-400">{result.gaps}</span>
 				</div>
-				<div class="mt-1 text-[11.5px] text-gray-600 dark:text-gray-400">Пропеллер / Лист АБС — нет предложения</div>
-				<div class="text-[11.5px] text-red-600 dark:text-red-400">Тула → Киров — перевозчик не найден</div>
+				<div class="mt-1 text-[13.5px] text-gray-600 dark:text-gray-400">Пропеллер / Лист АБС — нет предложения</div>
+				<div class="text-[13.5px] text-red-600 dark:text-red-400">Тула → Киров — перевозчик не найден</div>
 			</div>
-			<div class="mt-2 text-[10.5px] text-gray-400 dark:text-gray-500">Расчёт {snapshot.stamp} · данные не менялись</div>
+			<div class="mt-2 text-[12.5px] text-gray-400 dark:text-gray-500">Расчёт {snapshot.stamp} · данные не менялись</div>
 		{:else if view === 'offers'}
-			<div class="mb-1.5 mt-3 flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-gray-400 first:mt-2 dark:text-gray-500">
+			<div class="mb-1.5 mt-3 flex items-center gap-1.5 text-[13px] uppercase tracking-wide text-gray-400 first:mt-2 dark:text-gray-500">
 				Предложения по узлам<span class="text-gray-300 dark:text-gray-600">{offers.length}</span>
 			</div>
 			{#each offers as o}
 				<div class="mb-1.5 rounded-lg border-l-2 border border-gray-200 bg-gray-50 p-2 dark:border-gray-800 dark:bg-gray-850 {o.sel ? 'border-l-green-500' : 'border-l-transparent'}">
 					<div class="flex items-baseline gap-1.5">
-						<b class="text-[12.5px]">{o.node}</b>
-						<span class="ml-auto rounded-full border px-1.5 py-0.5 text-[10px] {o.sel ? 'border-green-500 text-green-600 dark:text-green-400' : 'border-gray-200 text-gray-500 dark:border-gray-700'}">
+						<b class="text-[14.5px]">{o.node}</b>
+						<span class="ml-auto rounded-full border px-1.5 py-0.5 text-[12px] {o.sel ? 'border-green-500 text-green-600 dark:text-green-400' : 'border-gray-200 text-gray-500 dark:border-gray-700'}">
 							{o.sel ? 'выбран' : 'альтернатива'}
 						</span>
 					</div>
-					<div class="mt-0.5 text-[11.5px] text-gray-600 dark:text-gray-400">{o.company} · {o.city}</div>
-					<div class="text-[12px] font-semibold tabular-nums">{o.price} · {o.days}</div>
-					<div class="text-[10.5px] text-gray-500 dark:text-gray-400">{o.basis}</div>
+					<div class="mt-0.5 text-[13.5px] text-gray-600 dark:text-gray-400">{o.company} · {o.city}</div>
+					<div class="text-[14px] font-semibold tabular-nums">{o.price} · {o.days}</div>
+					<div class="text-[12.5px] text-gray-500 dark:text-gray-400">{o.basis}</div>
 				</div>
 			{/each}
-			<div class="mb-1.5 mt-3 flex items-center gap-1.5 text-[11px] uppercase tracking-wide text-gray-400 dark:text-gray-500">
+			<div class="mb-1.5 mt-3 flex items-center gap-1.5 text-[13px] uppercase tracking-wide text-gray-400 dark:text-gray-500">
 				Кандидаты по операциям<span class="text-gray-300 dark:text-gray-600">{candidates.length}</span>
 			</div>
 			{#each candidates as c}
 				<div class="mb-1.5 rounded-lg border-l-2 border border-gray-200 bg-gray-50 p-2 dark:border-gray-800 dark:bg-gray-850 {c.limits === 'пробел' ? 'border-l-red-400 dark:border-l-red-500' : c.sel ? 'border-l-green-500' : 'border-l-transparent'}">
 					<div class="flex items-baseline gap-1.5">
-						<b class="text-[12.5px]">{c.op}</b>
-						<span class="ml-auto rounded-full border px-1.5 py-0.5 text-[10px] {c.sel ? 'border-green-500 text-green-600 dark:text-green-400' : 'border-gray-200 text-gray-500 dark:border-gray-700'}">
+						<b class="text-[14.5px]">{c.op}</b>
+						<span class="ml-auto rounded-full border px-1.5 py-0.5 text-[12px] {c.sel ? 'border-green-500 text-green-600 dark:text-green-400' : 'border-gray-200 text-gray-500 dark:border-gray-700'}">
 							{c.sel ? 'выбран' : 'альтернатива'}
 						</span>
 					</div>
-					<div class="mt-0.5 text-[11.5px] text-gray-600 dark:text-gray-400">
+					<div class="mt-0.5 text-[13.5px] text-gray-600 dark:text-gray-400">
 						{c.company}{c.city !== '—' ? ` · ${c.city}` : ''} · {c.node}
 					</div>
-					<div class="text-[12px] font-semibold tabular-nums">{c.price} · {c.days}</div>
-					<div class="text-[10.5px] text-gray-500 dark:text-gray-400">{c.basis} · {c.limits}</div>
+					<div class="text-[14px] font-semibold tabular-nums">{c.price} · {c.days}</div>
+					<div class="text-[12.5px] text-gray-500 dark:text-gray-400">{c.basis} · {c.limits}</div>
 				</div>
 			{/each}
 		{/if}
@@ -492,7 +492,7 @@
 											<span class="shrink-0 tabular-nums text-gray-500 dark:text-gray-400">{op.price} · {op.days}</span>
 										</div>
 									{/each}
-									<div class="mt-2 border-t border-dashed border-gray-200 pt-2 text-[11px] text-gray-500 dark:border-gray-700 dark:text-gray-400">
+									<div class="mt-2 border-t border-dashed border-gray-200 pt-2 text-[13px] text-gray-500 dark:border-gray-700 dark:text-gray-400">
 										{sel.foot}
 									</div>
 								</div>
@@ -500,11 +500,11 @@
 						{:else}
 							<div class="text-xs text-gray-400 dark:text-gray-500">Нажмите на предприятие, чтобы увидеть операции.</div>
 						{/if}
-						<div class="mt-4 text-[11px] uppercase tracking-wide text-gray-400 dark:text-gray-500">Перевозки</div>
+						<div class="mt-4 text-[13px] uppercase tracking-wide text-gray-400 dark:text-gray-500">Перевозки</div>
 						{#each legs as l}
-							<div class="mt-1.5 text-[12px] {l.state === 'gap' ? 'text-red-600 dark:text-red-400' : 'text-gray-600 dark:text-gray-400'}">
+							<div class="mt-1.5 text-[14px] {l.state === 'gap' ? 'text-red-600 dark:text-red-400' : 'text-gray-600 dark:text-gray-400'}">
 								<div class="flex items-center gap-1"><b>{l.from}</b><span class="text-gray-400">→</span><b>{l.to}</b><span class="ml-auto text-gray-500">{l.km}</span></div>
-								<div class="flex justify-between gap-1 text-[11px] text-gray-500 dark:text-gray-400"><span>{l.carrier}</span><span>{l.price} · {l.days}</span></div>
+								<div class="flex justify-between gap-1 text-[13px] text-gray-500 dark:text-gray-400"><span>{l.carrier}</span><span>{l.price} · {l.days}</span></div>
 							</div>
 						{/each}
 					</div>

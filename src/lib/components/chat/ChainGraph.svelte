@@ -32,10 +32,10 @@
 	<path class="fill-none stroke-gray-400 dark:stroke-gray-600" stroke-width="1.2" d="M266 104 C290 104 290 420 266 420" />
 	<path class="fill-none stroke-gray-400 dark:stroke-gray-600" stroke-width="1.2" d="M266 234 C286 234 286 420 266 420" />
 	<path class="fill-none stroke-red-400 dark:stroke-red-500" stroke-width="1.2" stroke-dasharray="3 2" d="M266 364 C286 364 286 420 266 420" />
-	<text x="140" y="52" class="fill-gray-400 text-[9px] dark:fill-gray-500">400 км · 9 500 ₽</text>
-	<text x="138" y="148" class="fill-gray-400 text-[9px] dark:fill-gray-500">1 200 км · 18 000 ₽</text>
-	<text x="246" y="386" class="fill-red-500 text-[9px]">нет</text>
-	<text x="246" y="396" class="fill-red-500 text-[9px]">перевозчика</text>
+	<text x="140" y="52" class="fill-gray-400 text-[11px] dark:fill-gray-500">400 км · 9 500 ₽</text>
+	<text x="138" y="148" class="fill-gray-400 text-[11px] dark:fill-gray-500">1 200 км · 18 000 ₽</text>
+	<text x="246" y="386" class="fill-red-500 text-[11px]">нет</text>
+	<text x="246" y="396" class="fill-red-500 text-[11px]">перевозчика</text>
 
 	{#each ent as e (e.id)}
 		{@const p = graphPos[e.id]}
@@ -62,11 +62,11 @@
 					stroke-width={selectedEnt === e.id ? 2 : 1}
 					stroke-dasharray={e.state === 'gap' ? '3 2' : undefined}
 				/>
-				<text x={p[0] + 8} y={p[1] + 17} class="fill-gray-700 text-[10.5px] font-semibold dark:fill-gray-200">
+				<text x={p[0] + 8} y={p[1] + 17} class="fill-gray-700 text-[12.5px] font-semibold dark:fill-gray-200">
 					{shortName(e.name)}
 				</text>
-				<text x={p[0] + 8} y={p[1] + 31} class="fill-gray-400 text-[9px] dark:fill-gray-500">{e.city}</text>
-				<text x={p[0] + 8} y={p[1] + p[3] - 9} class="fill-gray-400 text-[9px] dark:fill-gray-500">
+				<text x={p[0] + 8} y={p[1] + 31} class="fill-gray-400 text-[11px] dark:fill-gray-500">{e.city}</text>
+				<text x={p[0] + 8} y={p[1] + p[3] - 9} class="fill-gray-400 text-[11px] dark:fill-gray-500">
 					{e.ops.length} {e.ops.length === 1 ? 'операция' : 'операции'}
 				</text>
 			</g>
