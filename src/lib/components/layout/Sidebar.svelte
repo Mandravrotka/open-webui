@@ -15,10 +15,10 @@
 		showSidebar,
 		showControls,
 		showSearch,
+		showChainModePicker,
 		mobile,
 		pinnedChats,
 		pinnedNotes,
-		temporaryChatEnabled,
 		channels,
 		socket,
 		config,
@@ -82,6 +82,7 @@
 	import ChannelModal from './Sidebar/ChannelModal.svelte';
 	import ChannelItem from './Sidebar/ChannelItem.svelte';
 	import SearchModal from './SearchModal.svelte';
+	import ChainModePicker from './Sidebar/ChainModePicker.svelte';
 	import FolderModal from './Sidebar/Folders/FolderModal.svelte';
 	import PinnedModelList from './Sidebar/PinnedModelList.svelte';
 	import PinnedNoteList from './Sidebar/PinnedNoteList.svelte';
@@ -934,16 +935,15 @@
 		}
 	};
 
-	const newChatHandler = async () => {
+	const openChainPicker = (event?: Event) => {
+		event?.preventDefault?.();
+		event?.stopPropagation?.();
+
 		selectedChatId = null;
 		selectedFolder.set(null);
 		closeMobileSidebar();
 
-		if ($user?.role !== 'admin' && $user?.permissions?.chat?.temporary_enforced) {
-			await temporaryChatEnabled.set(true);
-		} else {
-			await temporaryChatEnabled.set(false);
-		}
+		showChainModePicker.set(true);
 	};
 
 	const itemClickHandler = async () => {
@@ -1060,13 +1060,12 @@
 		}}
 	/>
 
+	<ChainModePicker />
+
 	<button
 		id="sidebar-new-chat-button"
 		class="hidden"
-		on:click={() => {
-			goto('/');
-			newChatHandler();
-		}}
+		on:click={() => openChainPicker()}
 	/>
 
 	{#if !$mobile && !$showSidebar}
@@ -1117,19 +1116,16 @@
 
 				<div class="-gap-0.5">
 					<div class="">
-						<Tooltip content={$i18n.t('New Chat')} placement="right">
+						<Tooltip content={$i18n.t('Create chain')} placement="right">
 							<a
 								class=" cursor-pointer flex size-8 items-center justify-center transition group"
 								href="/"
 								draggable="false"
-								on:click={async (e) => {
+								on:click={(e) => {
 									e.stopImmediatePropagation();
-									e.preventDefault();
-
-									goto('/');
-									newChatHandler();
+									openChainPicker(e);
 								}}
-								aria-label={$i18n.t('New Chat')}
+								aria-label={$i18n.t('Create chain')}
 							>
 								<div
 									class="self-center flex size-[calc(30px*var(--app-text-scale,1))] items-center justify-center rounded-lg transition group-hover:bg-gray-100 dark:group-hover:bg-gray-900"
@@ -1284,8 +1280,8 @@
 						class="flex items-center rounded-xl size-8.5 h-full justify-center hover:bg-gray-100 dark:hover:bg-gray-900 transition no-drag-region"
 						href="/"
 						draggable="false"
-						aria-label={$i18n.t('New Chat')}
-						on:click={newChatHandler}
+						aria-label={$i18n.t('Create chain')}
+						on:click={openChainPicker}
 					>
 						<!-- LICENSE covers this Open WebUI sidebar logo.
 					Do not alter, remove, obscure, or replace it except as LICENSE permits:
@@ -1298,7 +1294,7 @@
 						/>
 					</a>
 
-					<a href="/" class="flex flex-1 px-0.5" on:click={newChatHandler}>
+					<a href="/" class="flex flex-1 px-0.5" on:click={openChainPicker}>
 						<!-- LICENSE covers this Open WebUI sidebar name.
 					Do not alter, remove, obscure, or replace it except as LICENSE permits:
 					https://docs.openwebui.com/license. -->
@@ -1355,15 +1351,17 @@
 								class="group grow flex items-center space-x-2 rounded-xl px-2 py-1.5 hover:bg-gray-100 dark:hover:bg-gray-900 transition outline-none"
 								href="/"
 								draggable="false"
-								on:click={newChatHandler}
-								aria-label={$i18n.t('New Chat')}
+								on:click={openChainPicker}
+								aria-label={$i18n.t('Create chain')}
 							>
 								<div class="self-center flex size-4 shrink-0 items-center justify-center">
 									<EditPencilIcon className=" size-4" strokeWidth="1.5" />
 								</div>
 
 								<div class="flex flex-1 self-center translate-y-[0.5px]">
-									<div class=" self-center text-[0.8125rem] leading-5">{$i18n.t('New Chat')}</div>
+									<div class=" self-center text-[0.8125rem] leading-5">
+										{$i18n.t('Create chain')}
+									</div>
 								</div>
 
 								<HotkeyHint name="newChat" className=" hover-reveal " />

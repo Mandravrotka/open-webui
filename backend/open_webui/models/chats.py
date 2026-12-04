@@ -304,6 +304,9 @@ class ChatForm(BaseModel):
     chat: dict
     variables: dict | None = None
     folder_id: str | None = None
+    # Internal keys such as chain_mode. Kept out of chat.chat so they survive
+    # title regeneration and history saves.
+    meta: dict | None = None
 
 
 class ChatImportForm(ChatForm):
@@ -675,7 +678,7 @@ class ChatTable:
                     ),
                     'chat': self._clean_null_bytes(form_data.chat),
                     'folder_id': form_data.folder_id,
-                    'meta': internal_meta or {},
+                    'meta': {**(internal_meta or {}), **(form_data.meta or {})},
                     'timer_at': timer_at,
                     'variables': form_data.variables or {},
                     'current_message_id': self.get_current_message_id(form_data.chat),

@@ -70,7 +70,8 @@ export const createNewChat = async (
 	token: string,
 	chat: object,
 	folderId: string | null,
-	variables: object | null = null
+	variables: object | null = null,
+	meta: object | null = null
 ) => {
 	let error = null;
 
@@ -84,6 +85,7 @@ export const createNewChat = async (
 		body: JSON.stringify({
 			chat: chat,
 			...(variables !== null ? { variables } : {}),
+			...(meta !== null ? { meta } : {}),
 			folder_id: folderId ?? null
 		})
 	})

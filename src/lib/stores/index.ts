@@ -177,6 +177,8 @@ export const showChangelog = writable(false);
 
 export const showControls = writable(false);
 export const showChainPanel = writable(false);
+// Режим построения выбирается до создания чата: «Создать цепочку» заменяет «Новый чат».
+export const showChainModePicker = writable(false);
 export const showEmbeds = writable(false);
 export const showOverview = writable(false);
 export const showArtifacts = writable(false);

@@ -13,6 +13,7 @@
 		settings,
 		showControls,
 		showChainPanel,
+		showChainModePicker,
 		showSidebar,
 		temporaryChatEnabled,
 		user
@@ -300,15 +301,17 @@
 					{/if}
 
 					{#if $mobile && !$temporaryChatEnabled && chat && chat.id}
-						<Tooltip content={$i18n.t('New Chat')}>
+						<Tooltip content={$i18n.t('Create chain')}>
 							<button
 								class="flex size-6 {$showSidebar
 									? 'md:hidden'
 									: ''} cursor-pointer items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-50/40 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800/40 dark:hover:text-gray-200"
 								on:click={() => {
-									initNewChat();
+									showChainPanel.set(false);
+									showControls.set(false);
+									showChainModePicker.set(true);
 								}}
-								aria-label={$i18n.t('New Chat')}
+								aria-label={$i18n.t('Create chain')}
 							>
 								<ChatPlus className="size-4.5" strokeWidth="1.5" />
 							</button>
@@ -338,7 +341,7 @@
 							</button>
 						</Tooltip>
 					{/if}
-					{#if $user?.role === 'admin' || ($user?.permissions.chat?.controls ?? true)}
+					{#if ($user?.role === 'admin' || ($user?.permissions.chat?.controls ?? true)) && chat?.meta?.chain_mode}
 						<Tooltip content="Цепочка">
 							<button
 								class="flex size-6 cursor-pointer items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-50/40 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800/40 dark:hover:text-gray-200"

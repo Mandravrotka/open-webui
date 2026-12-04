@@ -29,6 +29,7 @@
 		socket,
 		audioQueue,
 		showControls,
+		showChainPanel,
 		showCallOverlay,
 		temporaryChatEnabled,
 		mobile,
@@ -431,6 +432,7 @@
 
 	// Non-owners may reply when the sharing mode allows it, but cannot save chat edits.
 	$: isShared = chat != null && chat.user_id !== $user?.id;
+	$: if (chat && !chat?.meta?.chain_mode && $showChainPanel) showChainPanel.set(false);
 	$: if (isShared && $showCallOverlay) showCallOverlay.set(false);
 	$: canClone = isShared && ($user?.role === 'admin' || ($user?.permissions?.chat?.import ?? true));
 	let cloning = false;
@@ -5276,6 +5278,7 @@
 							readOnly={isShared}
 							chat={{
 								id: $chatId,
+								meta: chat?.meta ?? {},
 								archived: chat?.archived ?? false,
 								folder_id: chat?.folder_id,
 								chat: {
@@ -5657,7 +5660,9 @@
 						{eventTarget}
 						{codeInterpreterEnabled}
 					/>
-				<ChainControls {history} chatId={$chatId} chatUser={chatOwner} {showMessage} />
+				{#if chat?.meta?.chain_mode}
+					<ChainControls {history} chatId={$chatId} chatUser={chatOwner} {showMessage} />
+				{/if}
 				{/if}
 			</div>
 		</div>
