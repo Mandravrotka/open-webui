@@ -12,6 +12,7 @@
 		mobile,
 		settings,
 		showControls,
+		showChainPanel,
 		showSidebar,
 		temporaryChatEnabled,
 		user
@@ -37,6 +38,7 @@
 	import ChatPlus from '../icons/ChatPlus.svelte';
 	import ChatCheck from '../icons/ChatCheck.svelte';
 	import Knobs from '../icons/Knobs.svelte';
+	import LinkIcon from '../icons/Link.svelte';
 	import { isTemporaryChatId } from '$lib/utils/chatId';
 	import { updateChatById } from '$lib/apis/chats';
 	import { refreshChatList, refreshFolderChatLists } from '$lib/stores/chatList';
@@ -326,6 +328,7 @@
 							<button
 								class="flex size-6 cursor-pointer items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-50/40 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800/40 dark:hover:text-gray-200"
 								on:click={async () => {
+									await showChainPanel.set(false);
 									await showControls.set(!$showControls);
 								}}
 								aria-label={$i18n.t('Controls')}
@@ -333,6 +336,20 @@
 								<Knobs className="size-5" strokeWidth="1" />
 							</button>
 						</Tooltip>
+					{/if}
+					{#if $user?.role === 'admin' || ($user?.permissions.chat?.controls ?? true)}
+						<Tooltip content="Цепочка">
+							<button
+								class="flex size-6 cursor-pointer items-center justify-center rounded-lg text-gray-500 transition hover:bg-gray-50/40 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800/40 dark:hover:text-gray-200"
+								on:click={async () => {
+									await showControls.set(false);
+									await showChainPanel.set(!$showChainPanel);
+								}}
+								aria-label="Цепочка"
+								>
+									<LinkIcon className="size-5" strokeWidth="1" />
+								</button>
+							</Tooltip>
 					{/if}
 				</div>
 			</div>

@@ -127,6 +127,7 @@
 	import Messages from '$lib/components/chat/Messages.svelte';
 	import Navbar from '$lib/components/chat/Navbar.svelte';
 	import ChatControls from './ChatControls.svelte';
+	import ChainControls from './ChainControls.svelte';
 	import EventConfirmDialog from '../common/ConfirmDialog.svelte';
 	import ElicitationDialog from './ElicitationDialog.svelte';
 	import DeleteConfirmDialog from '../common/ConfirmDialog.svelte';
@@ -5656,6 +5657,7 @@
 						{eventTarget}
 						{codeInterpreterEnabled}
 					/>
+				<ChainControls {history} chatId={$chatId} chatUser={chatOwner} {showMessage} />
 				{/if}
 			</div>
 		</div>
