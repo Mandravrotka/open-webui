@@ -1,5 +1,5 @@
 <script context="module" lang="ts">
-	let savedTab: 'controls' | 'files' | 'overview' = 'controls';
+	let savedTab: 'controls' | 'files' | 'overview' | 'chain' = 'controls';
 </script>
 
 <script lang="ts">
@@ -30,6 +30,7 @@
 	import FileNav from './FileNav.svelte';
 	import PyodideFileNav from './PyodideFileNav.svelte';
 	import Overview from './Overview.svelte';
+	import ChainPanel from './ChainPanel.svelte';
 	import { isSavedChatId } from '$lib/utils/chatId';
 
 	const i18n = getContext('i18n');
@@ -99,8 +100,12 @@
 		(codeInterpreterEnabled && $config?.code?.interpreter_engine !== 'jupyter');
 	$: showOverviewTab = hasMessages;
 
+	// PROTOTYPE: вкладка цепочки видна всегда. В финале — только если у чата есть цепочка.
+	let showChainTab = true;
+
 	// Tab fallback: if active tab becomes hidden, switch to next available
 	$: if (!showOverviewTab && activeTab === 'overview') activeTab = 'controls';
+	$: if (!showChainTab && activeTab === 'chain') activeTab = 'controls';
 	$: if (!showFilesTab && activeTab === 'files') activeTab = 'controls';
 	$: if (!showControlsTab && activeTab === 'controls') {
 		if (showFilesTab) activeTab = 'files';
@@ -108,7 +113,7 @@
 	}
 
 	// Auto-close if there are no visible tabs
-	$: if (!showControlsTab && !showFilesTab && !showOverviewTab) {
+	$: if (!showControlsTab && !showFilesTab && !showOverviewTab && !showChainTab) {
 		showControls.set(false);
 	}
 
@@ -216,7 +221,7 @@
 		open={$showControls}
 		enabled={$mobile}
 		side="right"
-		blocked={$showSidebar || (!showControlsTab && !showFilesTab && !showOverviewTab)}
+		blocked={$showSidebar || (!showControlsTab && !showFilesTab && !showOverviewTab && !showChainTab)}
 		startTarget="#chat-container"
 		width={viewportWidth}
 		onOpenChange={(open) => showControls.set(open)}
@@ -294,6 +299,17 @@
 											{$i18n.t('Overview')}
 										</button>
 									{/if}
+									{#if showChainTab}
+										<button
+											class="px-2.5 py-0.5 text-sm rounded-lg transition whitespace-nowrap {activeTab ===
+											'chain'
+												? 'bg-gray-100/40 dark:bg-gray-800/25 font-normal text-gray-700 dark:text-gray-200'
+												: 'text-gray-500 dark:text-gray-400 hover:bg-gray-100/30 dark:hover:bg-gray-800/20 hover:text-gray-600 dark:hover:text-gray-300'}"
+											on:click={() => (activeTab = 'chain')}
+											>
+												Цепочка
+											</button>
+									{/if}
 								</div>
 								<button
 									class="p-1 rounded-lg text-gray-500 dark:text-gray-400"
@@ -329,6 +345,8 @@
 											showMessage(node.data.message, true);
 										}}
 									/>
+								{:else if activeTab === 'chain'}
+									<ChainPanel {chatId} />
 								{:else if activeTab === 'files' && terminalFilesAvailable && $selectedTerminalId}
 									<FileNav {onAskFile} {chatId} bind:terminalContext />
 								{:else if activeTab === 'files' && codeInterpreterEnabled}
@@ -356,7 +374,7 @@
 			<div
 				class="w-full {specialPanel && !$showCallOverlay
 					? ' '
-					: 'bg-white dark:bg-gray-900'} z-40 pointer-events-auto {activeTab === 'files'
+					: 'bg-white dark:bg-gray-900'} z-40 pointer-events-auto {activeTab === 'files' || activeTab === 'chain'
 					? ''
 					: 'overflow-y-auto'} scrollbar-hidden"
 				id="controls-container"
@@ -418,6 +436,17 @@
 										{$i18n.t('Overview')}
 									</button>
 								{/if}
+								{#if showChainTab}
+									<button
+										class="px-2.5 py-0.5 text-sm rounded-lg transition whitespace-nowrap {activeTab ===
+										'chain'
+											? 'bg-gray-100/40 dark:bg-gray-800/25 font-normal text-gray-700 dark:text-gray-200'
+											: 'text-gray-500 dark:text-gray-400 hover:bg-gray-100/30 dark:hover:bg-gray-800/20 hover:text-gray-600 dark:hover:text-gray-300'}"
+										on:click={() => (activeTab = 'chain')}
+									>
+										Цепочка
+									</button>
+								{/if}
 							</div>
 							<button
 								class="p-1 rounded-lg text-gray-500 dark:text-gray-400"
@@ -458,6 +487,8 @@
 										showMessage(node.data.message, true);
 									}}
 								/>
+							{:else if activeTab === 'chain'}
+								<ChainPanel {chatId} />
 							{:else if activeTab === 'files' && terminalFilesAvailable && $selectedTerminalId}
 								<FileNav {onAskFile} overlay={dragged} {chatId} bind:terminalContext />
 							{:else if activeTab === 'files' && codeInterpreterEnabled}
