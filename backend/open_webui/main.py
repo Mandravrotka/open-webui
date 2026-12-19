@@ -2307,12 +2307,15 @@ async def get_app_config(request: Request):
             data = decode_token(token)
         except Exception as e:
             log.debug(e)
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail='Invalid token',
-            )
-        if data is not None and 'id' in data and await is_valid_token(data, request.app.state.redis):
-            user = await Users.get_user_by_id(data['id'])
+            data = None
+        if data is not None and 'id' in data:
+            try:
+                valid = await is_valid_token(data, request.app.state.redis)
+            except Exception as e:
+                log.debug(e)
+                valid = False
+            if valid:
+                user = await Users.get_user_by_id(data['id'])
 
     group_defaults = None
     if user is not None and user.role in ('admin', 'user'):
