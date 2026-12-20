@@ -1,9 +1,29 @@
 from collections.abc import Callable
+from typing import Annotated
+
+from pydantic import Field
+from typing_extensions import NotRequired, TypedDict
 
 from open_webui.utils.json_codec import JSONCodec
 
 
 ASK_USER_NAME = 'ask_user'
+
+
+class AskUserOption(TypedDict):
+    label: str
+    description: str
+
+
+class AskUserQuestion(TypedDict):
+    id: str
+    header: NotRequired[str]
+    question: str
+    options: Annotated[list[AskUserOption], Field(min_length=2, max_length=3)]
+    allow_other: NotRequired[bool]
+
+
+AskUserQuestions = Annotated[list[AskUserQuestion], Field(min_length=1, max_length=3)]
 
 
 def get_ask_user_tool_calls(tool_calls: list[dict]) -> tuple[list[dict], str | None]:

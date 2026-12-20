@@ -1009,7 +1009,7 @@ def convert_function_to_pydantic_model(func: Callable, function_introspection=No
         A Pydantic model class.
     """
     if function_introspection is None:
-        type_hints = get_type_hints(func)
+        type_hints = get_type_hints(func, include_extras=True)
         signature = inspect.signature(func)
     else:
         signature, type_hints = function_introspection
@@ -1081,7 +1081,7 @@ def clean_openai_tool_schema(spec: dict) -> dict:
 @cache
 def get_builtin_function_introspection(func: Callable):
     try:
-        type_hints = get_type_hints(func)
+        type_hints = get_type_hints(func, include_extras=True)
     except Exception:
         type_hints = {}
     return inspect.signature(func), type_hints

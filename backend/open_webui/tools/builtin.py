@@ -64,6 +64,7 @@ from open_webui.routers.retrieval import search_web as _search_web
 from open_webui.socket.main import close_changed_note_documents, sio
 from open_webui.tools.knowledge_fs import kb_exec  # noqa: F401 — re-exported
 from open_webui.utils.access_control.files import has_access_to_note_files
+from open_webui.utils.ask_user import AskUserQuestions
 from open_webui.utils.chat_id import is_saved_chat_id
 from open_webui.utils.json_codec import JSONCodec
 from open_webui.utils.notifications import notify_target
@@ -541,7 +542,7 @@ async def edit_image(
 
 
 async def ask_user(
-    questions: list[dict],
+    questions: AskUserQuestions,
     allow_other: bool = True,
     timeout_ms: int = 120_000,
     __event_call__: callable = None,
@@ -549,6 +550,10 @@ async def ask_user(
     """
     Ask the user clarifying questions before continuing.
     Use this when the next step depends on user intent, preference, or a tradeoff that cannot be inferred safely.
+    Call ask_user on its own with at most 3 independent questions, then wait for the answers.
+    Pass questions and options as native JSON arrays of objects, NEVER as JSON-encoded strings.
+    Example arguments:
+    {"questions":[{"id":"scope","header":"Scope","question":"Use the proposed scope?","options":[{"label":"Yes","description":"Proceed with the proposed scope."},{"label":"No","description":"Discuss a different scope."}]}]}
 
     :param questions: 1-3 question objects, each with id, header, question, and 2-3 options. Each option needs label and description.
         List the option you recommend first; the UI labels the first option Recommended.
