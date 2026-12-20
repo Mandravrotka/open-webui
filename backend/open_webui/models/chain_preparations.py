@@ -56,6 +56,13 @@ class ChainPreparationApproveResponse(BaseModel):
     chat_id: str
 
 
+class ChainPreparationDiscussionResponse(BaseModel):
+    preparation: ChainPreparationModel
+    chat_id: str
+    needs_initial_prompt: bool
+    has_messages: bool
+
+
 class ChainPreparationCreateForm(BaseModel):
     mode: str = 'customer'
 
@@ -83,30 +90,26 @@ class ChainPreparationApproveForm(BaseModel):
 
 def empty_preparation_data(mode: str = 'customer') -> dict[str, Any]:
     return {
-        'version': 1,
+        'version': 2,
         'mode': mode,
         'form': {
-            'goal': '',
             'criterion': '',
             'criterion_detail': '',
             'budget_mode': '',
             'budget_rub': None,
             'deadline_mode': '',
             'deadline_days': None,
-            'depth_level': 1,
-            'depth_notes': '',
             'description': '',
             'discuss': {
-                'goal': False,
                 'criterion': False,
                 'budget': False,
                 'deadline': False,
-                'depth': False,
             },
         },
         'sources': [],
         'source_review': None,
         'messages': [],
+        'discussion_chat_id': None,
         'plan': None,
         'system_prompt': '',
         'chat_id': None,

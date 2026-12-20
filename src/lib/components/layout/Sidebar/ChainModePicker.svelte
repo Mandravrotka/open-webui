@@ -93,8 +93,11 @@
 	};
 
 	const draftTitle = (draft: any) => {
-		const goal = String(draft?.data?.form?.goal || '').trim().split('\n')[0];
-		return goal || 'Подготовка без цели';
+		const description = String(draft?.data?.form?.description || '').trim().split('\n')[0];
+		if (description) return description.length > 72 ? `${description.slice(0, 72)}…` : description;
+		const sources = draft?.data?.sources || [];
+		if (sources.length) return sources[0]?.name || 'Подготовка по файлу';
+		return 'Подготовка без описания';
 	};
 
 	const formatTime = (timestamp: number) => {

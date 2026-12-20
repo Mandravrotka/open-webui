@@ -6,16 +6,17 @@
 	import {
 		approveChainPreparation,
 		addChainPreparationSources,
-		chatChainPreparation,
 		deleteChainPreparationSource,
 		getChainPreparation,
 		planChainPreparation,
 		reviewChainPreparationSources,
+		startChainPreparationDiscussion,
 		updateChainPreparationForm,
 		updateChainPreparationSource
 	} from '$lib/apis/chain/preparations';
 	import type { ChainMode } from '$lib/chain/modes';
 
+	import Chat from '$lib/components/chat/Chat.svelte';
 	import Spinner from '$lib/components/common/Spinner.svelte';
 	import XMark from './icons/XMark.svelte';
 
@@ -30,12 +31,17 @@
 	const areaClass = `${inputClass} resize-y`;
 	const radioClass =
 		'rounded-lg border px-2.5 py-1.5 text-xs transition cursor-pointer select-none';
+	const discussClass =
+		'rounded-full border px-2.5 py-1 text-[0.7rem] font-medium transition cursor-pointer select-none';
 
 	const MODE_LABELS: Record<string, string> = {
 		customer: 'Сторонний заказчик',
 		state: 'Государство',
 		'small-production': 'Малое производство'
 	};
+
+	const INITIAL_DISCUSSION_PROMPT =
+		'Начни обсуждение плана: изучи форму, разбор источников и сверку, затем задай первые 1–3 вопроса через ask_user. Не пересказывай контекст и не пиши итоговый план.';
 
 	let preparation: any = null;
 	let data: any = null;
@@ -44,39 +50,42 @@
 	let stage: 'form' | 'discussion' = 'form';
 
 	let saving = false;
+	let savingPromise: Promise<boolean> | null = null;
 	let uploadBusy = false;
 	let reviewBusy = false;
-	let sourceBusy = '';
-	let chatBusy = false;
+	let sourceBusy: Record<string, boolean> = {};
+	let pendingConfirm: Record<string, boolean> = {};
 	let planBusy = false;
 	let approveBusy = false;
+	let discussionBusy = false;
 	let showErrors = false;
 
 	let fileInput: HTMLInputElement;
-	let chatInput = '';
-	let messagesEl: HTMLDivElement | null = null;
 	let saveTimer: ReturnType<typeof setTimeout> | null = null;
+	let pollTimer: ReturnType<typeof setInterval> | null = null;
+	let discussionTimer: ReturnType<typeof setInterval> | null = null;
 	let initializing = true;
+
+	let localUploads: Array<{ name: string; status: 'uploading' | 'uploaded' | 'error' }> = [];
+	let cadTreeSource: any = null;
+	let showCadJson = false;
+	let discussionChatId = '';
+	let discussionNeedsStart = false;
 
 	type PrepOptions = { keepForm?: boolean; keepStage?: boolean };
 
 	const defaultForm = () => ({
-		goal: '',
 		criterion: '',
 		criterion_detail: '',
 		budget_mode: '',
 		budget_rub: null,
 		deadline_mode: '',
 		deadline_days: null,
-		depth_level: 1,
-		depth_notes: '',
 		description: '',
 		discuss: {
-			goal: false,
 			criterion: false,
 			budget: false,
-			deadline: false,
-			depth: false
+			deadline: false
 		}
 	});
 
@@ -96,11 +105,19 @@
 		preparation = res;
 		data = res.data || {};
 		if (!options.keepForm) form = normalizeLocalForm(data.form);
-		if (!options.keepStage && data.messages?.length) stage = 'discussion';
+		if (!options.keepStage && data.discussion_chat_id && data.discussion_state?.has_messages) {
+			stage = 'discussion';
+		}
 		tick().then(() => {
 			initializing = false;
-			return scrollMessages();
 		});
+	};
+
+	const refreshPreparation = async () => {
+		const res = await getChainPreparation(localStorage.token, preparationId);
+		if (!res) return;
+		preparation = res;
+		data = res.data || {};
 	};
 
 	const loadPreparation = async () => {
@@ -109,6 +126,10 @@
 			const res = await getChainPreparation(localStorage.token, preparationId);
 			if (!res) throw new Error('Подготовка не найдена');
 			applyPreparation(res);
+			if (res.data?.discussion_chat_id) {
+				stage = 'discussion';
+				await ensureDiscussionChat();
+			}
 		} catch (error) {
 			toast.error(error instanceof Error ? error.message : `${error}`);
 		} finally {
@@ -121,6 +142,8 @@
 	onMount(loadPreparation);
 
 	onDestroy(() => {
+		stopPolling();
+		stopDiscussionPolling();
 		if (saveTimer) {
 			clearTimeout(saveTimer);
 			saveTimer = null;
@@ -131,15 +154,12 @@
 	const formErrors = (currentForm: any, sources: any[]) => {
 		const errors: string[] = [];
 		const discuss = currentForm?.discuss || {};
-		if (!discuss.goal && !String(currentForm?.goal || '').trim()) {
-			errors.push('Укажите цель и желаемый результат или отметьте пункт «Обсудить».');
-		}
 		if (!discuss.criterion && !['price', 'time'].includes(currentForm?.criterion)) {
-			errors.push('Выберите критерий «цена» или «срок» либо отметьте «Обсудить».');
+			errors.push('Выберите критерий «цена» или «срок» либо отметьте «Обсудить подробнее».');
 		}
 		if (!discuss.budget) {
 			if (!['none', 'value'].includes(currentForm?.budget_mode)) {
-				errors.push('Укажите бюджет, выберите «без ограничения» или «Обсудить».');
+				errors.push('Укажите бюджет, выберите «без ограничения» или «Обсудить подробнее».');
 			} else if (
 				currentForm?.budget_mode === 'value' &&
 				(currentForm?.budget_rub === null ||
@@ -151,7 +171,9 @@
 		}
 		if (!discuss.deadline) {
 			if (!['none', 'value'].includes(currentForm?.deadline_mode)) {
-				errors.push('Укажите предельный срок, выберите «без ограничения» или «Обсудить».');
+				errors.push(
+					'Укажите предельный срок, выберите «без ограничения» или «Обсудить подробнее».'
+				);
 			} else if (
 				currentForm?.deadline_mode === 'value' &&
 				(currentForm?.deadline_days === null ||
@@ -162,17 +184,30 @@
 			}
 		}
 		if (!String(currentForm?.description || '').trim() && !(sources || []).length) {
-			errors.push('Приложите хотя бы один файл или опишите задачу текстом.');
+			errors.push('Приложите хотя бы один файл или опишите информацию, которой нет в файлах.');
 		}
 		return errors;
 	};
 
 	$: validationErrors = form ? formErrors(form, data?.sources || []) : [];
-	$: pendingSources = (data?.sources || []).some((source: any) => source.status === 'pending');
-	$: failedSources = (data?.sources || []).some((source: any) => source.status === 'error');
-	$: unconfirmedSources = (data?.sources || []).filter((source: any) => !source.confirmed).length;
+	$: sources = data?.sources || [];
+	$: pendingSources = sources.some((source: any) => source.status === 'pending');
+	$: failedSources = sources.some((source: any) => source.status === 'error');
+	$: unconfirmedSources = sources.filter((source: any) => !source.confirmed).length;
 	$: reviewError = Boolean(data?.source_review?.error);
+	$: sourceReview = data?.source_review || null;
 	$: plan = data?.plan || null;
+	$: discussionState = data?.discussion_state || {
+		has_messages: false,
+		has_assistant: false,
+		pending_question: false,
+		generating: false
+	};
+	$: canPlan = Boolean(
+		discussionState.has_assistant &&
+			!discussionState.pending_question &&
+			!discussionState.generating
+	);
 	$: canApprove = Boolean(
 		plan?.ready &&
 			!(plan?.open_issues || []).length &&
@@ -181,8 +216,53 @@
 			unconfirmedSources === 0 &&
 			!reviewError
 	);
+	$: processingPercent = (() => {
+		const active = sources.filter((source: any) => source.status === 'pending');
+		if (!active.length) return 0;
+		const total = active.reduce((sum: number, source: any) => sum + (source.progress?.percent || 0), 0);
+		return Math.round(total / active.length);
+	})();
 
 	const formatError = (error: unknown) => (error instanceof Error ? error.message : `${error}`);
+
+	const startPolling = () => {
+		if (pollTimer) return;
+		pollTimer = setInterval(async () => {
+			try {
+				await refreshPreparation();
+				if (!(data?.sources || []).some((source: any) => source.status === 'pending')) {
+					stopPolling();
+				}
+			} catch (error) {
+				console.error(error);
+			}
+		}, 600);
+	};
+
+	const stopPolling = () => {
+		if (pollTimer) {
+			clearInterval(pollTimer);
+			pollTimer = null;
+		}
+	};
+
+	const startDiscussionPolling = () => {
+		if (discussionTimer) return;
+		discussionTimer = setInterval(async () => {
+			try {
+				await refreshPreparation();
+			} catch (error) {
+				console.error(error);
+			}
+		}, 1500);
+	};
+
+	const stopDiscussionPolling = () => {
+		if (discussionTimer) {
+			clearInterval(discussionTimer);
+			discussionTimer = null;
+		}
+	};
 
 	const scheduleSave = () => {
 		if (initializing) return;
@@ -193,41 +273,89 @@
 	};
 
 	const saveForm = async (showToast = true) => {
-		if (!preparation || saving) return true;
+		if (!preparation) return true;
+		if (savingPromise) {
+			try {
+				await savingPromise;
+			} catch {}
+		}
 		if (saveTimer) {
 			clearTimeout(saveTimer);
 			saveTimer = null;
 		}
+		const payload = JSON.parse(JSON.stringify(form));
 		saving = true;
+		const run = (async () => {
+			try {
+				const res = await updateChainPreparationForm(
+					localStorage.token,
+					preparation.id,
+					payload
+				);
+				preparation = res;
+				data = res.data;
+				if (showToast) toast.success('Черновик сохранён');
+				return true;
+			} catch (error) {
+				toast.error(formatError(error));
+				return false;
+			} finally {
+				saving = false;
+				savingPromise = null;
+			}
+		})();
+		savingPromise = run;
+		return run;
+	};
+
+	const toggleDiscuss = (key: 'criterion' | 'budget' | 'deadline') => {
+		form.discuss[key] = !form.discuss[key];
+		form = form;
+		scheduleSave();
+	};
+
+	const ensureDiscussionChat = async () => {
+		discussionBusy = true;
 		try {
-			const res = await updateChainPreparationForm(
+			const res = await startChainPreparationDiscussion(
 				localStorage.token,
-				preparation.id,
-				JSON.parse(JSON.stringify(form))
+				preparation.id
 			);
-			preparation = res;
-			data = res.data;
-			if (showToast) toast.success('Черновик сохранён');
-			return true;
+			if (res?.preparation) applyPreparation(res.preparation, { keepForm: true, keepStage: true });
+			discussionChatId = res?.chat_id || res?.preparation?.data?.discussion_chat_id || '';
+			discussionNeedsStart = Boolean(res?.needs_initial_prompt);
+			startDiscussionPolling();
 		} catch (error) {
 			toast.error(formatError(error));
-			return false;
+			throw error;
 		} finally {
-			saving = false;
+			discussionBusy = false;
 		}
 	};
 
 	const startDiscussion = async () => {
 		showErrors = true;
-		if (validationErrors.length || pendingSources || reviewBusy || uploadBusy) return;
+		if (
+			validationErrors.length ||
+			pendingSources ||
+			reviewBusy ||
+			uploadBusy ||
+			sources.some((source: any) => source.status === 'error')
+		)
+			return;
 		const saved = await saveForm(false);
 		if (!saved) return;
-		stage = 'discussion';
-		await tick();
-		scrollMessages();
+		try {
+			stage = 'discussion';
+			await ensureDiscussionChat();
+			await tick();
+		} catch (error) {
+			stage = 'form';
+		}
 	};
 
 	const backToForm = () => {
+		stopDiscussionPolling();
 		stage = 'form';
 	};
 
@@ -237,30 +365,49 @@
 		input.value = '';
 		if (!files.length || uploadBusy) return;
 		uploadBusy = true;
-		const fileIds: string[] = [];
-		try {
-			for (const file of files) {
-				const uploaded = await uploadFile(localStorage.token, file, null, true);
-				if (uploaded?.id) {
-					fileIds.push(uploaded.id);
-				} else if (uploaded?.error) {
-					toast.error(String(uploaded.error));
+		localUploads = files.map((file) => ({ name: file.name, status: 'uploading' }));
+
+		const results = await Promise.all(
+			files.map(async (file, index) => {
+				try {
+					const isCad = /\.(stp|step|igs|iges)$/i.test(file.name);
+					const uploaded = await uploadFile(localStorage.token, file, null, !isCad, false);
+					if (!uploaded?.id) throw new Error(uploaded?.error || 'Файл не загружен');
+					localUploads[index] = { ...localUploads[index], status: 'uploaded' };
+					localUploads = localUploads;
+					return uploaded.id as string;
+				} catch (error) {
+					localUploads[index] = { ...localUploads[index], status: 'error' };
+					localUploads = localUploads;
+					toast.error(`${file.name}: ${formatError(error)}`);
+					return null;
 				}
-			}
-			if (fileIds.length) {
-				reviewBusy = true;
-				const res = await addChainPreparationSources(
-					localStorage.token,
-					preparation.id,
-					fileIds
-				);
-				applyPreparation(res, { keepForm: true, keepStage: true });
-			}
+			})
+		);
+
+		const fileIds = results.filter((id): id is string => Boolean(id));
+		if (!fileIds.length) {
+			uploadBusy = false;
+			localUploads = [];
+			return;
+		}
+
+		reviewBusy = true;
+		try {
+			const request = addChainPreparationSources(localStorage.token, preparation.id, fileIds);
+			startPolling();
+			const res = await request;
+			stopPolling();
+			applyPreparation(res, { keepForm: true, keepStage: true });
+			await refreshPreparation();
 		} catch (error) {
+			stopPolling();
 			toast.error(formatError(error));
 		} finally {
-			uploadBusy = false;
+			stopPolling();
 			reviewBusy = false;
+			uploadBusy = false;
+			localUploads = [];
 		}
 	};
 
@@ -281,7 +428,16 @@
 		fileId: string,
 		payload: { confirmed?: boolean; user_note?: string }
 	) => {
-		sourceBusy = fileId;
+		sourceBusy = { ...sourceBusy, [fileId]: true };
+		if ('confirmed' in payload) {
+			pendingConfirm = { ...pendingConfirm, [fileId]: Boolean(payload.confirmed) };
+			data = {
+				...data,
+				sources: (data?.sources || []).map((item: any) =>
+					item.id === fileId ? { ...item, confirmed: Boolean(payload.confirmed) } : item
+				)
+			};
+		}
 		try {
 			const res = await updateChainPreparationSource(
 				localStorage.token,
@@ -292,13 +448,19 @@
 			applyPreparation(res, { keepForm: true, keepStage: true });
 		} catch (error) {
 			toast.error(formatError(error));
+			if ('confirmed' in payload) await refreshPreparation().catch(() => {});
 		} finally {
-			sourceBusy = '';
+			const nextBusy = { ...sourceBusy };
+			delete nextBusy[fileId];
+			sourceBusy = nextBusy;
+			const nextConfirm = { ...pendingConfirm };
+			delete nextConfirm[fileId];
+			pendingConfirm = nextConfirm;
 		}
 	};
 
 	const removeSource = async (fileId: string) => {
-		sourceBusy = fileId;
+		sourceBusy = { ...sourceBusy, [fileId]: true };
 		try {
 			reviewBusy = true;
 			const res = await deleteChainPreparationSource(localStorage.token, preparation.id, fileId);
@@ -306,48 +468,19 @@
 		} catch (error) {
 			toast.error(formatError(error));
 		} finally {
-			sourceBusy = '';
+			const nextBusy = { ...sourceBusy };
+			delete nextBusy[fileId];
+			sourceBusy = nextBusy;
 			reviewBusy = false;
 		}
 	};
 
-	const scrollMessages = async () => {
-		await tick();
-		if (messagesEl) messagesEl.scrollTop = messagesEl.scrollHeight;
-	};
-
-	const sendChatMessage = async () => {
-		const message = chatInput.trim();
-		if (!message || chatBusy) return;
-		chatBusy = true;
-		chatInput = '';
-		try {
-			const res = await chatChainPreparation(localStorage.token, preparation.id, message);
-			applyPreparation(res, { keepForm: true, keepStage: true });
-			await scrollMessages();
-		} catch (error) {
-			chatInput = message;
-			toast.error(formatError(error));
-		} finally {
-			chatBusy = false;
-		}
-	};
-
-	const onChatKeydown = (event: KeyboardEvent) => {
-		if (event.key === 'Enter' && !event.shiftKey) {
-			event.preventDefault();
-			sendChatMessage();
-		}
-	};
-
 	const formPlan = async () => {
-		if (planBusy) return;
+		if (planBusy || !canPlan) return;
 		planBusy = true;
 		try {
 			const res = await planChainPreparation(localStorage.token, preparation.id);
 			applyPreparation(res, { keepForm: true, keepStage: true });
-			await tick();
-			scrollMessages();
 		} catch (error) {
 			toast.error(formatError(error));
 		} finally {
@@ -390,10 +523,48 @@
 	};
 	const formatNumber = (value: any, suffix = '') =>
 		value === null || value === undefined || value === '' ? '—' : `${value}${suffix}`;
-	$: sourceReview = data?.source_review || null;
+
+	const cadTreeRows = (source: any) => {
+		const details = source?.details || {};
+		const assembly = details.assembly || {};
+		const root = assembly.root || details.product_name || source?.name || 'Изделие';
+		const rows: Array<{
+			depth: number;
+			label: string;
+			meta: string;
+			kind: 'root' | 'part';
+		}> = [
+			{
+				depth: 0,
+				label: root,
+				meta: assembly.is_assembly ? 'сборка' : 'деталь',
+				kind: 'root'
+			}
+		];
+		const components = Array.isArray(assembly.components) ? assembly.components : [];
+		for (const component of components) {
+			const parts: string[] = [];
+			if (component.quantity !== undefined && component.quantity !== null) {
+				parts.push(`×${component.quantity}`);
+			}
+			if (component.density_g_cm3 !== undefined && component.density_g_cm3 !== null) {
+				parts.push(`${component.density_g_cm3} г/см³`);
+			}
+			const material = component.material_named;
+			if (Array.isArray(material) && material.length) parts.push(material.join(', '));
+			else if (typeof material === 'string' && material) parts.push(material);
+			rows.push({
+				depth: 1,
+				label: component.name || 'Без названия',
+				meta: parts.join(' · '),
+				kind: 'part'
+			});
+		}
+		return rows;
+	};
 </script>
 
-<div class="flex max-h-[88dvh] min-h-[26rem] flex-col text-gray-900 dark:text-gray-100">
+<div class="flex max-h-[90dvh] min-h-[26rem] flex-col text-gray-900 dark:text-gray-100">
 	<div class="flex shrink-0 items-start justify-between gap-3 border-b border-gray-100 px-5 py-3 dark:border-gray-800">
 		<div class="min-w-0">
 			<div class="flex flex-wrap items-center gap-2">
@@ -410,7 +581,7 @@
 				</span>
 			</div>
 			<p class="mt-1 text-xs text-gray-500 dark:text-gray-400">
-				Согласуйте цель, ограничения и исходные данные до начала построения цепочки.
+				Уточните критерий, ограничения и исходные данные до начала построения цепочки.
 			</p>
 		</div>
 		<button
@@ -431,36 +602,29 @@
 		<div class="min-h-0 flex-1 overflow-y-auto px-5 py-4">
 			{#if stage === 'form'}
 				<div class="space-y-5">
-					<div class="grid gap-4 md:grid-cols-2">
-						<div class="space-y-2 md:col-span-2">
-							<div class="flex flex-wrap items-center justify-between gap-2">
-								<label for="prep-goal" class="text-sm font-medium">Цель и желаемый результат</label>
-								<label class="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
-									<input type="checkbox" bind:checked={form.discuss.goal} on:change={scheduleSave} />
-									Обсудить подробнее
-								</label>
-							</div>
-							<textarea
-								id="prep-goal"
-								class={areaClass}
-								rows="3"
-								placeholder="Например: определить, что выгоднее купить, а что произвести для изделия…"
-								bind:value={form.goal}
-								on:input={scheduleSave}
-							></textarea>
-						</div>
+					<div class="rounded-xl bg-blue-50/60 px-3 py-2 text-xs leading-relaxed text-blue-900 dark:bg-blue-950/20 dark:text-blue-100">
+						<p>
+							<span class="font-medium">Сомневаетесь в пункте?</span>
+							Нажмите «Обсудить подробнее»: ассистент задаст уточняющие вопросы с вариантами ответа
+							и поможет выбрать. Если пункт заполнен, ваше значение станет основой для обсуждения.
+						</p>
+					</div>
 
+					<div class="grid gap-4 md:grid-cols-2">
 						<div class="space-y-2">
 							<div class="flex flex-wrap items-center justify-between gap-2">
 								<span class="text-sm font-medium">Критерий выбора</span>
-								<label class="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
-									<input
-										type="checkbox"
-										bind:checked={form.discuss.criterion}
-										on:change={scheduleSave}
-									/>
-									Обсудить подробнее
-								</label>
+								<button
+									type="button"
+									class="{discussClass} {form.discuss.criterion
+										? 'border-blue-400 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/40 dark:text-blue-200'
+										: 'border-gray-200 text-gray-500 hover:border-gray-300 hover:text-gray-700 dark:border-gray-700 dark:text-gray-400 dark:hover:text-gray-200'}"
+									aria-pressed={form.discuss.criterion}
+									title="Отметьте, если хотите обсудить критерий с ассистентом — он задаст вопросы и поможет выбрать"
+									on:click={() => toggleDiscuss('criterion')}
+								>
+									{form.discuss.criterion ? 'Обсудим подробнее ✓' : 'Обсудить подробнее'}
+								</button>
 							</div>
 							<div class="flex flex-wrap gap-2">
 								<label
@@ -491,10 +655,17 @@
 						<div class="space-y-2">
 							<div class="flex flex-wrap items-center justify-between gap-2">
 								<span class="text-sm font-medium">Ограничение по бюджету</span>
-								<label class="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
-									<input type="checkbox" bind:checked={form.discuss.budget} on:change={scheduleSave} />
-									Обсудить подробнее
-								</label>
+								<button
+									type="button"
+									class="{discussClass} {form.discuss.budget
+										? 'border-blue-400 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/40 dark:text-blue-200'
+										: 'border-gray-200 text-gray-500 hover:border-gray-300 hover:text-gray-700 dark:border-gray-700 dark:text-gray-400 dark:hover:text-gray-200'}"
+									aria-pressed={form.discuss.budget}
+									title="Отметьте, если хотите обсудить бюджет с ассистентом — он задаст вопросы и поможет выбрать"
+									on:click={() => toggleDiscuss('budget')}
+								>
+									{form.discuss.budget ? 'Обсудим подробнее ✓' : 'Обсудить подробнее'}
+								</button>
 							</div>
 							<div class="flex flex-wrap gap-2">
 								<label
@@ -530,10 +701,17 @@
 						<div class="space-y-2">
 							<div class="flex flex-wrap items-center justify-between gap-2">
 								<span class="text-sm font-medium">Предельный срок</span>
-								<label class="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
-									<input type="checkbox" bind:checked={form.discuss.deadline} on:change={scheduleSave} />
-									Обсудить подробнее
-								</label>
+								<button
+									type="button"
+									class="{discussClass} {form.discuss.deadline
+										? 'border-blue-400 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/40 dark:text-blue-200'
+										: 'border-gray-200 text-gray-500 hover:border-gray-300 hover:text-gray-700 dark:border-gray-700 dark:text-gray-400 dark:hover:text-gray-200'}"
+									aria-pressed={form.discuss.deadline}
+									title="Отметьте, если хотите обсудить срок с ассистентом — он задаст вопросы и поможет выбрать"
+									on:click={() => toggleDiscuss('deadline')}
+								>
+									{form.discuss.deadline ? 'Обсудим подробнее ✓' : 'Обсудить подробнее'}
+								</button>
 							</div>
 							<div class="flex flex-wrap gap-2">
 								<label
@@ -567,33 +745,19 @@
 						</div>
 
 						<div class="space-y-2 md:col-span-2">
-							<div class="flex flex-wrap items-center justify-between gap-2">
-								<span class="text-sm font-medium">Глубина раскрытия</span>
-								<label class="flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
-									<input type="checkbox" bind:checked={form.discuss.depth} on:change={scheduleSave} />
-									Обсудить подробнее
-								</label>
-							</div>
+							<label for="prep-description" class="text-sm font-medium">
+								Информация, которую нельзя получить из файлов
+							</label>
 							<p class="text-xs leading-relaxed text-gray-500 dark:text-gray-400">
-								Начальная глубина — один уровень состава изделия. В обсуждении можно уточнить,
-								какие элементы стоит покупать, а какие раскрывать.
+								Напишите то, чего нет в исходных данных и что важно знать. Цель продукта — построить
+								кооперационную цепочку; подробные вопросы о глубине раскрытия, покупке и производстве
+								обсудим с ассистентом на следующем шаге.
 							</p>
-							<textarea
-								class={areaClass}
-								rows="2"
-								placeholder="Что уже известно: например, этот элемент проще купить и не раскрывать"
-								bind:value={form.depth_notes}
-								on:input={scheduleSave}
-							></textarea>
-						</div>
-
-						<div class="space-y-2 md:col-span-2">
-							<label for="prep-description" class="text-sm font-medium">Начальное описание задачи</label>
 							<textarea
 								id="prep-description"
 								class={areaClass}
 								rows="3"
-								placeholder="Необязательно: опишите словами, что хотите получить и что уже известно"
+								placeholder="Например: изделие состоит из пластика; этот узел проще купить; есть известный поставщик…"
 								bind:value={form.description}
 								on:input={scheduleSave}
 							></textarea>
@@ -605,7 +769,8 @@
 							<div>
 								<div class="text-sm font-medium">Исходные данные</div>
 								<p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-									STEP/IGES, PDF, таблицы и документы. Нужен хотя бы файл или описание выше.
+									Можно выбрать сразу несколько файлов: STEP/IGES, PDF, таблицы и документы.
+									Они обрабатываются параллельно. Нужен хотя бы файл или описание выше.
 								</p>
 							</div>
 							<div class="flex items-center gap-2">
@@ -627,16 +792,50 @@
 							</div>
 						</div>
 
-						{#if uploadBusy || reviewBusy}
-							<div class="mt-3 flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
-								<Spinner className="size-3.5" />
-								{reviewBusy ? 'Проверяем и сверяем источники…' : 'Загружаем файлы…'}
+						{#if localUploads.length}
+							<div class="mt-3 space-y-1.5">
+								{#each localUploads as item}
+									<div class="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+										{#if item.status === 'uploading'}
+											<Spinner className="size-3" />
+										{/if}
+										<span class="truncate">{item.name}</span>
+										<span class="shrink-0">
+											{item.status === 'uploading'
+												? 'загружается…'
+												: item.status === 'uploaded'
+													? 'загружен'
+													: 'ошибка загрузки'}
+										</span>
+									</div>
+								{/each}
 							</div>
 						{/if}
 
-						{#if (data?.sources || []).length}
+						{#if uploadBusy || reviewBusy || pendingSources}
+							<div class="mt-3 space-y-1.5">
+								<div class="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+									<Spinner className="size-3.5" />
+									<span>
+										{reviewBusy || pendingSources
+											? `Обрабатываем и сверяем источники${processingPercent ? ` — ${processingPercent}%` : '…'}`
+											: 'Загружаем файлы…'}
+									</span>
+								</div>
+								{#if processingPercent}
+									<div class="h-1.5 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+										<div
+											class="h-full rounded-full bg-blue-500 transition-all"
+											style="width: {processingPercent}%"
+										></div>
+									</div>
+								{/if}
+							</div>
+						{/if}
+
+						{#if sources.length}
 							<div class="mt-4 space-y-3">
-								{#each data.sources as source (source.id)}
+								{#each sources as source (source.id)}
 									<div class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
 										<div class="flex flex-wrap items-start justify-between gap-2">
 											<div class="min-w-0">
@@ -653,15 +852,33 @@
 											<button
 												type="button"
 												class="text-xs text-gray-400 transition hover:text-red-600 disabled:opacity-40"
-												disabled={sourceBusy === source.id || reviewBusy}
+												disabled={sourceBusy[source.id] || reviewBusy}
 												on:click={() => removeSource(source.id)}
 											>
 												Удалить
 											</button>
 										</div>
-										<p class="mt-2 text-xs leading-relaxed text-gray-600 dark:text-gray-300">
-											{source.summary}
-										</p>
+
+										{#if source.status === 'pending' || (source.progress && (source.progress.percent ?? 100) < 100)}
+											<div class="mt-2 space-y-1">
+												<div class="flex items-center justify-between gap-2 text-[0.7rem] text-gray-500 dark:text-gray-400">
+													<span>{source.progress?.label || 'Обрабатываем файл…'}</span>
+													<span>{source.progress?.percent ?? 0}%</span>
+												</div>
+												<div class="h-1.5 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+													<div
+														class="h-full rounded-full bg-blue-500 transition-all"
+														style="width: {source.progress?.percent ?? 0}%"
+													></div>
+												</div>
+											</div>
+										{/if}
+
+										{#if source.summary}
+											<p class="mt-2 text-xs leading-relaxed text-gray-600 dark:text-gray-300">
+												{source.summary}
+											</p>
+										{/if}
 										{#if (source.findings || []).length}
 											<ul class="mt-2 space-y-1 text-xs">
 												{#each source.findings as finding}
@@ -683,17 +900,25 @@
 												<pre class="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-gray-50 p-2 dark:bg-gray-800/60">{source.details.preview}</pre>
 											</details>
 										{:else if source.kind === 'cad' && source.details}
-											<details class="mt-2 text-xs text-gray-500 dark:text-gray-400">
-												<summary class="cursor-pointer select-none">Показать структуру CAD</summary>
-												<pre class="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-gray-50 p-2 dark:bg-gray-800/60">{JSON.stringify(source.details, null, 2)}</pre>
-											</details>
+											<button
+												type="button"
+												class="mt-2 rounded-lg border border-gray-200 px-2.5 py-1 text-xs text-gray-600 transition hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
+												on:click={() => {
+													cadTreeSource = source;
+													showCadJson = false;
+												}}
+											>
+												Показать структуру CAD
+											</button>
 										{/if}
 										<div class="mt-3 flex flex-col gap-2 border-t border-gray-100 pt-2 dark:border-gray-800 sm:flex-row sm:items-center">
 											<label class="flex shrink-0 items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300">
 												<input
 													type="checkbox"
-													checked={Boolean(source.confirmed)}
-													disabled={sourceBusy === source.id || source.status === 'pending'}
+													checked={source.id in pendingConfirm
+														? pendingConfirm[source.id]
+														: Boolean(source.confirmed)}
+													disabled={sourceBusy[source.id] || source.status === 'pending' || source.status === 'error'}
 													on:change={(event) =>
 														updateSource(source.id, {
 															confirmed: (event.currentTarget as HTMLInputElement).checked
@@ -778,10 +1003,15 @@
 					{/if}
 				</div>
 			{:else}
-				<div class="grid gap-4 md:grid-cols-[minmax(0,1fr)_22rem]">
-					<div class="flex min-h-[26rem] flex-col rounded-xl border border-gray-200 dark:border-gray-800">
+				<div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_21rem]">
+					<div class="flex min-h-[28rem] flex-col rounded-xl border border-gray-200 dark:border-gray-800">
 						<div class="flex items-center justify-between border-b border-gray-100 px-3 py-2 dark:border-gray-800">
-							<span class="text-sm font-medium">Обсуждение плана</span>
+							<div>
+								<span class="text-sm font-medium">Обсуждение плана</span>
+								<span class="ml-2 text-[0.7rem] text-gray-400 dark:text-gray-500">
+									обычный чат Open WebUI с базой знаний
+								</span>
+							</div>
 							<button
 								type="button"
 								class="text-xs text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
@@ -790,67 +1020,37 @@
 								К форме
 							</button>
 						</div>
-						<div bind:this={messagesEl} class="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3">
-							{#if !(data?.messages || []).length}
-								<div class="rounded-xl bg-gray-50 p-3 text-xs leading-relaxed text-gray-500 dark:bg-gray-800/50 dark:text-gray-400">
-									Опишите, что для вас важно, или задайте вопрос по цели, ограничениям,
-									глубине раскрытия и исходным данным. Ассистент поможет прийти к общему плану.
-								</div>
-							{/if}
-							{#each data?.messages || [] as message}
-								<div
-									class="flex {message.role === 'user' ? 'justify-end' : 'justify-start'}"
-								>
-									<div
-										class="max-w-[88%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-xs leading-relaxed {message.role ===
-										'user'
-											? 'bg-blue-600 text-white'
-											: 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200'}"
-									>
-										{message.content}
-									</div>
-								</div>
-							{/each}
-							{#if chatBusy}
-								<div class="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
-									<Spinner className="size-3.5" /> Ассистент готовит ответ…
-								</div>
-							{/if}
-						</div>
-						<div class="border-t border-gray-100 p-3 dark:border-gray-800">
-							<textarea
-								class={areaClass}
-								rows="2"
-								placeholder="Напишите сообщение…"
-								bind:value={chatInput}
-								on:keydown={onChatKeydown}
-								disabled={chatBusy}
-							></textarea>
-							<div class="mt-2 flex items-center justify-between gap-2">
-								<span class="text-[0.7rem] text-gray-400 dark:text-gray-500">
-									Enter — отправить, Shift+Enter — новая строка
-								</span>
-								<button
-									type="button"
-									class="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-									disabled={chatBusy || !chatInput.trim()}
-									on:click={sendChatMessage}
-								>
-									{chatBusy ? 'Отправляем…' : 'Отправить'}
-								</button>
+						{#if discussionBusy && !discussionChatId}
+							<div class="flex flex-1 items-center justify-center gap-2 px-3 py-10 text-xs text-gray-500 dark:text-gray-400">
+								<Spinner className="size-4" /> Готовим чат обсуждения…
 							</div>
-						</div>
+						{:else if discussionChatId}
+							<div class="h-[58dvh] min-h-[24rem] min-w-0 overflow-hidden">
+								<Chat
+									embedded={true}
+									hideEmbeddedHeader={true}
+									chatIdProp={discussionChatId}
+									autoStartPrompt={discussionNeedsStart ? INITIAL_DISCUSSION_PROMPT : ''}
+									embeddedChats={[]}
+									embeddedDraftKey={''}
+								/>
+							</div>
+						{:else}
+							<div class="flex flex-1 items-center justify-center px-3 py-10 text-xs text-gray-500 dark:text-gray-400">
+								Чат обсуждения ещё не создан.
+							</div>
+						{/if}
 					</div>
 
 					<div class="space-y-3">
 						<div class="rounded-xl border border-gray-200 p-3 text-xs dark:border-gray-800">
 							<div class="font-medium">Исходные данные</div>
 							<p class="mt-1 leading-relaxed text-gray-500 dark:text-gray-400">
-								Файлов: {(data?.sources || []).length}.
-								{#if (data?.sources || []).length}
-									Подтверждено: {(data?.sources || []).length - unconfirmedSources} из {(data?.sources || []).length}.
+								Файлов: {sources.length}.
+								{#if sources.length}
+									Подтверждено: {sources.length - unconfirmedSources} из {sources.length}.
 								{/if}
-								{#if (data?.sources || []).length && unconfirmedSources}
+								{#if sources.length && unconfirmedSources}
 									<span class="text-amber-700 dark:text-amber-300">
 										Откройте форму и подтвердите разбор источников перед утверждением плана.
 									</span>
@@ -868,7 +1068,7 @@
 							</button>
 						</div>
 
-						{#if plan}
+						{#if plan && !planBusy}
 							<div class="space-y-3 rounded-xl border border-gray-200 p-3 text-xs dark:border-gray-800">
 								<div class="flex flex-wrap items-center justify-between gap-2">
 									<span class="font-medium">Итоговый план</span>
@@ -886,7 +1086,6 @@
 									</p>
 								{/if}
 								<div class="space-y-1 text-gray-600 dark:text-gray-300">
-									<div><span class="text-gray-400 dark:text-gray-500">Цель:</span> {plan.goal || '—'}</div>
 									<div><span class="text-gray-400 dark:text-gray-500">Критерий:</span> {plan.criterion || '—'}</div>
 									<div>
 										<span class="text-gray-400 dark:text-gray-500">Ограничения:</span>
@@ -965,18 +1164,41 @@
 						{:else}
 							<div class="rounded-xl border border-gray-200 p-3 text-xs dark:border-gray-800">
 								<div class="font-medium">Итоговый план</div>
-								<p class="mt-1 leading-relaxed text-gray-500 dark:text-gray-400">
-									Когда обсуждение завершится, сформируйте план. Его нужно будет утвердить перед
-									созданием чата.
-								</p>
-								<button
-									type="button"
-									class="mt-3 w-full rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
-									disabled={planBusy || chatBusy || pendingSources}
-									on:click={formPlan}
-								>
-									{planBusy ? 'Формируем план…' : 'Сформировать план'}
-								</button>
+								{#if planBusy}
+									<div class="mt-2 space-y-2">
+										<div class="flex items-center gap-2 text-gray-500 dark:text-gray-400">
+											<Spinner className="size-3.5" /> Формируем итоговый план по обсуждению…
+										</div>
+										<div class="h-1.5 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+											<div class="h-full w-1/2 animate-pulse rounded-full bg-blue-500"></div>
+										</div>
+										<p class="text-[0.7rem] leading-relaxed text-gray-400 dark:text-gray-500">
+											Кнопка утверждения появится после завершения формирования плана.
+										</p>
+									</div>
+								{:else if canPlan}
+									<p class="mt-1 leading-relaxed text-gray-500 dark:text-gray-400">
+										Обсуждение дало достаточно вводных. Сформируйте итоговый план — его нужно будет
+										утвердить перед созданием чата цепочки.
+									</p>
+									<button
+										type="button"
+										class="mt-3 w-full rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
+										on:click={formPlan}
+									>
+										Сформировать план
+									</button>
+								{:else}
+									<p class="mt-1 leading-relaxed text-gray-500 dark:text-gray-400">
+										{#if discussionState.generating}
+											Ассистент готовит ответ…
+										{:else if discussionState.pending_question}
+											Ответьте на вопросы ассистента — после этого можно будет сформировать план.
+										{:else}
+											Сначала обсудите план с ассистентом: он задаст вопросы и поможет собрать вводные.
+										{/if}
+									</p>
+								{/if}
 							</div>
 						{/if}
 					</div>
@@ -989,8 +1211,8 @@
 				<div class="text-xs text-gray-400 dark:text-gray-500">
 					{#if saving}
 						Сохраняем черновик…
-					{:else if reviewBusy || uploadBusy}
-						Проверяем источники…
+					{:else if reviewBusy || uploadBusy || pendingSources}
+						Обрабатываем источники…
 					{:else}
 						Черновик сохраняется автоматически.
 					{/if}
@@ -1010,10 +1232,80 @@
 						disabled={uploadBusy || reviewBusy || pendingSources}
 						on:click={startDiscussion}
 					>
-						Начать обсуждение
+						Обсудить подробнее →
 					</button>
 				</div>
 			</div>
 		{/if}
 	{/if}
 </div>
+
+{#if cadTreeSource}
+	<div
+		class="fixed inset-0 z-[10000] flex items-center justify-center bg-black/40 p-4"
+		role="presentation"
+		on:click|self={() => (cadTreeSource = null)}
+	>
+		<div
+			class="flex max-h-[85dvh] w-full max-w-2xl flex-col rounded-2xl bg-white text-gray-900 shadow-2xl dark:bg-gray-900 dark:text-gray-100"
+			role="dialog"
+			aria-modal="true"
+			aria-label="Структура CAD"
+		>
+			<div class="flex items-start justify-between gap-3 border-b border-gray-100 px-4 py-3 dark:border-gray-800">
+				<div class="min-w-0">
+					<div class="text-sm font-medium">Структура CAD</div>
+					<div class="truncate text-xs text-gray-500 dark:text-gray-400">{cadTreeSource.name}</div>
+				</div>
+				<button
+					type="button"
+					aria-label="Закрыть структуру CAD"
+					class="rounded-lg p-1 text-gray-500 transition hover:bg-gray-50 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800"
+					on:click={() => (cadTreeSource = null)}
+				>
+					<XMark className="size-4" />
+				</button>
+			</div>
+			<div class="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+				<div class="space-y-1.5">
+					{#each cadTreeRows(cadTreeSource) as row, index}
+						<div
+							class="flex items-start gap-2 rounded-lg border border-gray-100 px-2.5 py-2 text-xs dark:border-gray-800 {row.kind === 'root'
+								? 'bg-blue-50/70 font-medium dark:bg-blue-950/20'
+								: 'ml-5 bg-gray-50/60 dark:bg-gray-800/40'}"
+						>
+							<span class="shrink-0 select-none text-gray-400 dark:text-gray-500">
+								{row.kind === 'root' ? '▣' : index === cadTreeRows(cadTreeSource).length - 1 ? '└─' : '├─'}
+							</span>
+							<div class="min-w-0">
+								<div class="break-words">{row.label}</div>
+								{#if row.meta}
+									<div class="mt-0.5 text-[0.7rem] text-gray-500 dark:text-gray-400">{row.meta}</div>
+								{/if}
+							</div>
+						</div>
+					{/each}
+				</div>
+				{#if cadTreeSource.summary}
+					<p class="mt-3 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+						{cadTreeSource.summary}
+					</p>
+				{/if}
+				<button
+					type="button"
+					class="mt-3 text-xs text-blue-600 hover:underline dark:text-blue-300"
+					on:click={() => (showCadJson = !showCadJson)}
+				>
+					{showCadJson ? 'Скрыть JSON разбора' : 'Показать JSON разбора'}
+				</button>
+				{#if showCadJson}
+					<pre class="mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded-lg bg-gray-50 p-2 text-[0.7rem] dark:bg-gray-800/60">{JSON.stringify(
+							cadTreeSource.details,
+							null,
+							2
+						)}</pre>
+				{/if}
+			</div>
+		</div>
+	</div>
+{/if}

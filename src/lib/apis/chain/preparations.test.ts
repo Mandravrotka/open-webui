@@ -11,6 +11,7 @@ import {
 	listChainPreparations,
 	planChainPreparation,
 	reviewChainPreparationSources,
+	startChainPreparationDiscussion,
 	updateChainPreparationForm,
 	updateChainPreparationSource
 } from './preparations';
@@ -120,6 +121,13 @@ describe('chain preparations API client', () => {
 	});
 
 	it('runs discussion, plan generation and approval through dedicated endpoints', async () => {
+		fetchMock.mockResolvedValue(jsonResponse({ chat_id: 'c0', needs_initial_prompt: true }));
+		await startChainPreparationDiscussion('token', 'p1');
+		expect(lastCall()).toMatchObject({
+			url: '/api/v1/chain/preparations/p1/discussion',
+			method: 'POST'
+		});
+
 		fetchMock.mockResolvedValue(jsonResponse({ id: 'p1' }));
 		await chatChainPreparation('token', 'p1', 'Вопрос');
 		expect(lastCall()).toMatchObject({

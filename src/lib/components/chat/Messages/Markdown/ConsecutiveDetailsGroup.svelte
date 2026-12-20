@@ -123,20 +123,23 @@
 
 	$: codeInterpreterCount = tokens.filter((t) => t?.attributes?.type === 'code_interpreter').length;
 
-	// Collect all embeds from tool_calls tokens
+	// Collect embeds from tool_calls tokens. When one message calls the same
+	// visualizer several times, keep only the latest result instead of stacking
+	// identical iframes one under another.
 	$: allEmbeds = (() => {
 		if (!allowEmbeds) return [];
 
-		const result: Array<{ name: string; embed: string; args: string }> = [];
+		const byTool = new Map<string, { name: string; embed: string; args: string }>();
 		for (const t of tokens) {
 			if (t?.attributes?.type !== 'tool_calls') continue;
 			const raw = decode(t.attributes?.embeds ?? '');
+			const name = t.attributes?.name ?? '';
 			try {
 				const parsed = parseJSONString(raw);
 				if (Array.isArray(parsed) && parsed.length > 0) {
 					for (const embed of parsed) {
-						result.push({
-							name: t.attributes?.name ?? '',
+						byTool.set(name, {
+							name,
 							embed,
 							args: decode(t.attributes?.arguments ?? '')
 						});
@@ -144,7 +147,7 @@
 				}
 			} catch {}
 		}
-		return result;
+		return Array.from(byTool.values());
 	})();
 
 	$: summaryText = (() => {

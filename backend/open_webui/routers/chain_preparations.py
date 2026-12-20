@@ -1,11 +1,14 @@
 """API предварительной подготовки кооперационной цепочки.
 
-Черновик подготовки не является чатом. Чат и автомат цепочки создаются
-только после явного утверждения плана.
+Черновик подготовки не является чатом цепочки. Для обсуждения плана
+используется скрытый обычный чат Open WebUI (с инструментами и базой знаний);
+чат и автомат цепочки создаются только после явного утверждения плана.
 """
 
 from __future__ import annotations
 
+import asyncio
+import copy
 import logging
 import time
 
@@ -15,10 +18,13 @@ from open_webui.events import EVENTS, publish_event
 from open_webui.models.chain_preparations import (
     ChainPreparationApproveResponse,
     ChainPreparationCreateForm,
+    ChainPreparationDiscussionResponse,
     ChainPreparationListResponse,
     ChainPreparationModel,
     ChainPreparations,
 )
+from open_webui.models.chats import Chats
+from open_webui.models.files import Files
 from open_webui.utils.auth import get_verified_user
 from open_webui.utils.chain_preparation import (
     ALLOWED_PREPARATION_MODES,
@@ -30,11 +36,15 @@ from open_webui.utils.chain_preparation import (
     build_sources_system_block,
     build_system_prompt_section,
     create_chain_chat_from_preparation,
+    discussion_state_from_chat,
+    ensure_discussion_chat,
     get_accessible_file,
     get_base_system_prompt,
     remove_source,
     review_sources,
     send_preparation_message,
+    source_stub,
+    sync_discussion_messages,
     update_source_confirmation,
     validate_for_approval,
     validate_for_discussion,
@@ -43,6 +53,16 @@ from open_webui.utils.chain_preparation import (
 
 log = logging.getLogger(__name__)
 router = APIRouter()
+
+_PREP_LOCKS: dict[str, asyncio.Lock] = {}
+
+
+def _lock_for(preparation_id: str) -> asyncio.Lock:
+    lock = _PREP_LOCKS.get(preparation_id)
+    if lock is None:
+        lock = asyncio.Lock()
+        _PREP_LOCKS[preparation_id] = lock
+    return lock
 
 
 def _not_found() -> HTTPException:
@@ -68,9 +88,85 @@ async def _get_draft(id: str, user) -> ChainPreparationModel:
 
 
 def _data_copy(preparation: ChainPreparationModel) -> dict:
-    import copy
-
     return copy.deepcopy(preparation.data or {})
+
+
+async def _mutate_data(id: str, user_id: str, mutator, *, status: str | None = None):
+    """Атомарно прочитать свежие данные, применить изменение и сохранить."""
+    async with _lock_for(id):
+        preparation = await ChainPreparations.get_by_id_and_user(id, user_id)
+        if not preparation:
+            return None
+        if status is None and preparation.status != 'draft':
+            raise _bad_request('Подготовка уже завершена и преобразована в чат.')
+        data = copy.deepcopy(preparation.data or {})
+        result = mutator(data)
+        if asyncio.iscoroutine(result):
+            result = await result
+        if isinstance(result, dict):
+            data = result
+        return await ChainPreparations.update_data(id, user_id, data, status=status)
+
+
+async def _patch_source(id: str, user_id: str, file_id: str, patch: dict):
+    def apply(data: dict):
+        for source in data.get('sources') or []:
+            if str(source.get('id')) == str(file_id):
+                source.update(patch)
+                if source.get('status') not in ('pending',):
+                    source['confirmed'] = bool(source.get('confirmed', False))
+                break
+        return data
+
+    return await _mutate_data(id, user_id, apply)
+
+
+async def _with_discussion_state(preparation: ChainPreparationModel | None):
+    if preparation is None:
+        return None
+    data = copy.deepcopy(preparation.data or {})
+    chat_id = data.get('discussion_chat_id')
+    chat = await Chats.get_chat_by_id(str(chat_id)) if chat_id else None
+    data['discussion_state'] = discussion_state_from_chat(chat)
+    return preparation.model_copy(update={'data': data})
+
+
+async def _with_file_data(file, data: dict):
+    try:
+        return file.model_copy(update={'data': data})
+    except Exception:
+        clone = copy.copy(file)
+        clone.data = data
+        return clone
+
+
+async def _wait_for_file_processing(file, progress, timeout: float = 240.0):
+    """Ждать извлечение текста Open WebUI для PDF/таблиц, показывая этап."""
+    if source_stub(file).get('kind') == 'cad':
+        return file
+    deadline = time.time() + timeout
+    current = file
+    while True:
+        data = getattr(current, 'data', None) or {}
+        state = data.get('status')
+        if state not in ('pending', 'processing'):
+            return current
+        percent = 30 if state == 'pending' else 50
+        label = 'Open WebUI: файл в очереди на извлечение текста' if state == 'pending' else 'Open WebUI извлекает текст файла'
+        await progress('openwebui_processing', percent, label)
+        if time.time() >= deadline:
+            return await _with_file_data(
+                current,
+                {
+                    **data,
+                    'status': 'failed',
+                    'error': 'Open WebUI не завершил обработку файла за отведённое время.',
+                },
+            )
+        await asyncio.sleep(0.8)
+        refreshed = await Files.get_file_by_id(file.id)
+        if refreshed:
+            current = refreshed
 
 
 @router.get('/', response_model=ChainPreparationListResponse)
@@ -98,7 +194,8 @@ async def get_chain_preparation(
     id: str,
     user=Depends(get_verified_user),
 ):
-    return await _get_owned(id, user)
+    preparation = await _get_owned(id, user)
+    return await _with_discussion_state(preparation)
 
 
 @router.delete('/{id}')
@@ -118,13 +215,47 @@ async def update_chain_preparation_form(
     form_data: dict,
     user=Depends(get_verified_user),
 ):
-    preparation = await _get_draft(id, user)
-    data = _data_copy(preparation)
-    data = apply_form_update(data, form_data.get('form') if isinstance(form_data, dict) else {})
-    updated = await ChainPreparations.update_data(id, user.id, data)
+    await _get_draft(id, user)
+    raw_form = form_data.get('form') if isinstance(form_data, dict) else {}
+
+    def apply(data: dict):
+        return apply_form_update(data, raw_form)
+
+    updated = await _mutate_data(id, user.id, apply)
     if not updated:
         raise _not_found()
-    return updated
+    return await _with_discussion_state(updated)
+
+
+@router.post('/{id}/discussion', response_model=ChainPreparationDiscussionResponse)
+async def start_chain_preparation_discussion(
+    id: str,
+    user=Depends(get_verified_user),
+):
+    preparation = await _get_draft(id, user)
+    data = _data_copy(preparation)
+    errors = validate_for_discussion(data)
+    if errors:
+        raise _bad_request(' '.join(errors))
+    try:
+        chat, _prompt = await ensure_discussion_chat(user, preparation, data, preparation.mode)
+    except ChainPreparationError as exc:
+        raise _bad_request(str(exc)) from exc
+
+    def save_chat(current: dict):
+        current['discussion_chat_id'] = chat.id
+        return current
+
+    updated = await _mutate_data(id, user.id, save_chat)
+    if not updated:
+        raise _not_found()
+    state = discussion_state_from_chat(chat)
+    return ChainPreparationDiscussionResponse(
+        preparation=await _with_discussion_state(updated),
+        chat_id=chat.id,
+        needs_initial_prompt=not state['has_messages'],
+        has_messages=state['has_messages'],
+    )
 
 
 @router.post('/{id}/sources', response_model=ChainPreparationModel)
@@ -134,35 +265,94 @@ async def add_chain_preparation_sources(
     form_data: dict,
     user=Depends(get_verified_user),
 ):
-    preparation = await _get_draft(id, user)
+    await _get_draft(id, user)
     raw_ids = form_data.get('file_ids') if isinstance(form_data, dict) else []
     file_ids = [str(item) for item in (raw_ids or []) if item]
     if not file_ids:
         raise _bad_request('Не выбрано ни одного файла.')
-    data = _data_copy(preparation)
-    new_sources = []
+
+    files = []
     for file_id in file_ids:
         file = await get_accessible_file(file_id, user)
         if not file:
             raise _bad_request(f'Файл {file_id} не найден.')
-        new_sources.append(await analyze_source(file))
-    data = attach_sources(data, new_sources)
-    if data.get('sources'):
+        files.append(file)
+    stubs = [source_stub(file) for file in files]
+
+    def attach(data: dict):
+        return attach_sources(data, copy.deepcopy(stubs))
+
+    attached = await _mutate_data(id, user.id, attach)
+    if not attached:
+        raise _not_found()
+
+    async def analyze_one(file, stub):
+        async def progress(stage: str, percent: int, label: str):
+            await _patch_source(
+                id,
+                user.id,
+                stub['id'],
+                {'progress': {'stage': stage, 'percent': max(0, min(100, int(percent))), 'label': label}},
+            )
+
         try:
-            data['source_review'] = await review_sources(request, user, data, preparation.mode)
-        except Exception as exc:
+            ready_file = await _wait_for_file_processing(file, progress)
+            result = await analyze_source(ready_file, progress=progress)
+            if not isinstance(result, dict):
+                result = {}
+            patch = {key: value for key, value in result.items() if key not in ('id', 'confirmed', 'user_note')}
+            patch['progress'] = {
+                'stage': 'done' if patch.get('status') != 'error' else 'error',
+                'percent': 100,
+                'label': 'Разбор завершён' if patch.get('status') != 'error' else 'Ошибка разбора',
+            }
+            await _patch_source(id, user.id, stub['id'], patch)
+        except Exception as exc:  # noqa: BLE001
+            log.exception('Chain preparation source analysis failed: %s', stub['id'])
+            await _patch_source(
+                id,
+                user.id,
+                stub['id'],
+                {
+                    'status': 'error',
+                    'summary': f'Не удалось разобрать файл: {exc}',
+                    'findings': [
+                        {'level': 'error', 'kind': 'parse_error', 'text': f'Ошибка разбора: {exc}'}
+                    ],
+                    'details': {'error': str(exc)},
+                    'progress': {'stage': 'error', 'percent': 100, 'label': 'Ошибка разбора'},
+                },
+            )
+
+    await asyncio.gather(*(analyze_one(file, stub) for file, stub in zip(files, stubs)))
+
+    latest = await ChainPreparations.get_by_id_and_user(id, user.id)
+    if not latest:
+        raise _not_found()
+    data = _data_copy(latest)
+    if data.get('sources'):
+        source_ids = {str(item.get('id')) for item in data.get('sources') or []}
+        try:
+            review = await review_sources(request, user, data, latest.mode)
+        except Exception as exc:  # noqa: BLE001
             log.warning('Chain preparation source review failed: %s', exc)
-            data['source_review'] = {
+            review = {
                 'summary': 'Сверка источников не выполнена.',
                 'contradictions': [],
                 'gaps': [],
                 'checks': [],
                 'error': str(exc),
             }
-    updated = await ChainPreparations.update_data(id, user.id, data)
-    if not updated:
-        raise _not_found()
-    return updated
+
+        def save_review(current: dict):
+            current_ids = {str(item.get('id')) for item in current.get('sources') or []}
+            if current_ids == source_ids:
+                current['source_review'] = review
+                current['plan'] = None
+            return current
+
+        latest = await _mutate_data(id, user.id, save_review) or latest
+    return await _with_discussion_state(latest)
 
 
 @router.post('/{id}/sources/review', response_model=ChainPreparationModel)
@@ -171,19 +361,25 @@ async def review_chain_preparation_sources(
     request: Request,
     user=Depends(get_verified_user),
 ):
-    preparation = await _get_draft(id, user)
+    await _get_draft(id, user)
+    preparation = await _get_owned(id, user)
     data = _data_copy(preparation)
     if not data.get('sources'):
         raise _bad_request('В подготовке нет источников для сверки.')
     try:
-        data['source_review'] = await review_sources(request, user, data, preparation.mode)
+        review = await review_sources(request, user, data, preparation.mode)
     except ChainPreparationError as exc:
         raise _bad_request(str(exc)) from exc
-    data['plan'] = None
-    updated = await ChainPreparations.update_data(id, user.id, data)
+
+    def save_review(current: dict):
+        current['source_review'] = review
+        current['plan'] = None
+        return current
+
+    updated = await _mutate_data(id, user.id, save_review)
     if not updated:
         raise _not_found()
-    return updated
+    return await _with_discussion_state(updated)
 
 
 @router.patch('/{id}/sources/{file_id}', response_model=ChainPreparationModel)
@@ -193,18 +389,20 @@ async def update_chain_preparation_source(
     form_data: dict,
     user=Depends(get_verified_user),
 ):
-    preparation = await _get_draft(id, user)
-    data = _data_copy(preparation)
+    await _get_draft(id, user)
     confirmed = form_data.get('confirmed') if isinstance(form_data, dict) else None
     user_note = form_data.get('user_note') if isinstance(form_data, dict) else None
+
+    def apply(data: dict):
+        return update_source_confirmation(data, file_id, confirmed, user_note)
+
     try:
-        data = update_source_confirmation(data, file_id, confirmed, user_note)
+        updated = await _mutate_data(id, user.id, apply)
     except ChainPreparationError as exc:
         raise _bad_request(str(exc)) from exc
-    updated = await ChainPreparations.update_data(id, user.id, data)
     if not updated:
         raise _not_found()
-    return updated
+    return await _with_discussion_state(updated)
 
 
 @router.delete('/{id}/sources/{file_id}', response_model=ChainPreparationModel)
@@ -214,28 +412,41 @@ async def delete_chain_preparation_source(
     request: Request,
     user=Depends(get_verified_user),
 ):
-    preparation = await _get_draft(id, user)
-    data = _data_copy(preparation)
+    await _get_draft(id, user)
+
+    def apply(data: dict):
+        return remove_source(data, file_id)
+
     try:
-        data = remove_source(data, file_id)
+        removed = await _mutate_data(id, user.id, apply)
     except ChainPreparationError as exc:
         raise _bad_request(str(exc)) from exc
+    if not removed:
+        raise _not_found()
+    data = _data_copy(removed)
     if data.get('sources'):
+        source_ids = {str(item.get('id')) for item in data.get('sources') or []}
         try:
-            data['source_review'] = await review_sources(request, user, data, preparation.mode)
-        except Exception as exc:
+            review = await review_sources(request, user, data, removed.mode)
+        except Exception as exc:  # noqa: BLE001
             log.warning('Chain preparation source review failed after removal: %s', exc)
-            data['source_review'] = {
+            review = {
                 'summary': 'Сверка источников не выполнена.',
                 'contradictions': [],
                 'gaps': [],
                 'checks': [],
                 'error': str(exc),
             }
-    updated = await ChainPreparations.update_data(id, user.id, data)
-    if not updated:
-        raise _not_found()
-    return updated
+
+        def save_review(current: dict):
+            current_ids = {str(item.get('id')) for item in current.get('sources') or []}
+            if current_ids == source_ids:
+                current['source_review'] = review
+                current['plan'] = None
+            return current
+
+        removed = await _mutate_data(id, user.id, save_review) or removed
+    return await _with_discussion_state(removed)
 
 
 @router.post('/{id}/chat', response_model=ChainPreparationModel)
@@ -245,6 +456,7 @@ async def chat_chain_preparation(
     form_data: dict,
     user=Depends(get_verified_user),
 ):
+    """Устаревший текстовый обмен; интерфейс использует обычный чат Open WebUI."""
     preparation = await _get_draft(id, user)
     data = _data_copy(preparation)
     message = form_data.get('message') if isinstance(form_data, dict) else ''
@@ -252,13 +464,18 @@ async def chat_chain_preparation(
     if errors:
         raise _bad_request(' '.join(errors))
     try:
-        data['messages'] = await send_preparation_message(
+        messages = await send_preparation_message(
             request, user, data, preparation.mode, str(message or '')
         )
     except ChainPreparationError as exc:
         raise _bad_request(str(exc)) from exc
-    data['plan'] = None
-    updated = await ChainPreparations.update_data(id, user.id, data)
+
+    def save_messages(current: dict):
+        current['messages'] = messages
+        current['plan'] = None
+        return current
+
+    updated = await _mutate_data(id, user.id, save_messages)
     if not updated:
         raise _not_found()
     return updated
@@ -272,14 +489,25 @@ async def plan_chain_preparation(
 ):
     preparation = await _get_draft(id, user)
     data = _data_copy(preparation)
+    chat_id = data.get('discussion_chat_id')
+    if chat_id:
+        chat = await Chats.get_chat_by_id(str(chat_id))
+        if chat and chat.user_id == user.id:
+            sync_discussion_messages(data, chat)
     errors = validate_for_plan(data)
     if errors:
         raise _bad_request(' '.join(errors))
     try:
-        data['plan'] = await build_plan(request, user, data, preparation.mode)
+        plan = await build_plan(request, user, data, preparation.mode)
     except ChainPreparationError as exc:
         raise _bad_request(str(exc)) from exc
-    updated = await ChainPreparations.update_data(id, user.id, data)
+
+    def save_plan(current: dict):
+        current['messages'] = data.get('messages') or []
+        current['plan'] = plan
+        return current
+
+    updated = await _mutate_data(id, user.id, save_plan)
     if not updated:
         raise _not_found()
     return updated
@@ -317,12 +545,13 @@ async def approve_chain_preparation(
     except ChainPreparationError as exc:
         raise _bad_request(str(exc)) from exc
 
-    data['system_prompt'] = system_prompt
-    data['chat_id'] = chat.id
-    data['approved_at'] = int(time.time())
-    updated = await ChainPreparations.update_data(
-        id, user.id, data, status='approved'
-    )
+    async def save_approved(current: dict):
+        current['system_prompt'] = system_prompt
+        current['chat_id'] = chat.id
+        current['approved_at'] = int(time.time())
+        return current
+
+    updated = await _mutate_data(id, user.id, save_approved, status='approved')
     if not updated:
         raise _not_found()
     try:

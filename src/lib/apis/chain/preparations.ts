@@ -91,6 +91,9 @@ export const updateChainPreparationSource = (
 export const deleteChainPreparationSource = (token: string, id: string, fileId: string) =>
 	request(token, `/${id}/sources/${fileId}`, { method: 'DELETE' });
 
+export const startChainPreparationDiscussion = (token: string, id: string) =>
+	request(token, `/${id}/discussion`, { method: 'POST' });
+
 export const chatChainPreparation = (token: string, id: string, message: string) =>
 	request(token, `/${id}/chat`, {
 		method: 'POST',

@@ -30,6 +30,7 @@
 		audioQueue,
 		showControls,
 		showChainPanel,
+		showChainModePicker,
 		showCallOverlay,
 		temporaryChatEnabled,
 		mobile,
@@ -148,6 +149,8 @@
 
 	export let chatIdProp = '';
 	export let embedded = false;
+	export let hideEmbeddedHeader = false;
+	export let autoStartPrompt = '';
 	export let embeddedTitle = '';
 	export let embeddedChats = [];
 	export let embeddedDraftKey = '';
@@ -295,6 +298,13 @@
 		}, 0);
 
 	let chat: any = null;
+	let isPreparationChat = false;
+	let autoStartAttempted = false;
+	const restoreEmbeddedStores = Boolean(embedded && chatIdProp);
+	const previousChatId = restoreEmbeddedStores ? get(chatId) : '';
+	const previousChatTitle = restoreEmbeddedStores ? get(chatTitle) : '';
+
+	$: isPreparationChat = Boolean(embedded && chat?.meta?.type === 'chain_preparation');
 
 	$: contextCompactionEnabled = Boolean(
 		$config?.features?.enable_context_compaction ||
@@ -1206,6 +1216,14 @@
 				defaults.terminalId = null;
 			}
 			if (defaults.terminalId) defaults.codeInterpreterEnabled = false;
+			if (isPreparationChat) {
+				// Подготовка использует обычный чат Open WebUI только с встроенными
+				// инструментами (база знаний, ask_user); инструменты построения цепочки
+				// здесь не нужны и мешают обсуждению плана.
+				defaults.selectedToolIds = [];
+				defaults.selectedSkillIds = [];
+				defaults.selectedFilterIds = [];
+			}
 			defaultsModelIds = modelIds;
 			({
 				selectedToolIds,
@@ -1460,9 +1478,16 @@
 				void refreshChat();
 			});
 	};
-	$: syncChatRoom($socket, $chatId, $temporaryChatEnabled);
+	$: syncChatRoom(
+		$socket,
+		!embedded && $showChainModePicker ? '' : $chatId,
+		$temporaryChatEnabled
+	);
 
 	const chatEventHandler = async (event, cb) => {
+		// The chat behind the preparation modal must not consume events meant
+		// for the hidden preparation chat that shares the global chatId store.
+		if (!embedded && $showChainModePicker) return;
 		if (event?.data?.type === 'chat:presence') {
 			if (!$socket?.connected || event.chat_id !== $chatId || event.chat_id !== joinedChatId)
 				return;
@@ -1911,7 +1936,7 @@
 	};
 
 	onMount(() => {
-		loading = true;
+		if (!embedded) loading = true;
 		console.log('mounted');
 		window.addEventListener('message', onMessageHandler);
 		$socket?.on('events', chatEventHandler);
@@ -1937,7 +1962,7 @@
 		}
 
 		const pageSubscribe = page.subscribe(async (p) => {
-			if (p.url.pathname === '/' || p.url.pathname.startsWith('/folders/')) {
+			if (!embedded && (p.url.pathname === '/' || p.url.pathname.startsWith('/folders/'))) {
 				await tick();
 				initNewChat();
 			}
@@ -2019,8 +2044,13 @@
 				if (joinedChatId && $socket?.connected)
 					$socket.emit('events:chat', { chat_id: joinedChatId, data: { type: 'leave' } });
 				joinedChatId = '';
-				chatId.set('');
-				chatTitle.set('');
+				if (restoreEmbeddedStores) {
+					chatId.set(previousChatId);
+					chatTitle.set(previousChatTitle);
+				} else if (!$chatId || $chatId === chatIdProp || $chatId === loadedChatIdProp) {
+					chatId.set('');
+					chatTitle.set('');
+				}
 
 				window.removeEventListener('message', onMessageHandler);
 				$socket?.off('events', chatEventHandler);
@@ -3072,6 +3102,16 @@
 					if (signal.aborted) return;
 					if (!$page.url.searchParams.has('message')) scrollToBottom();
 					messageInput?.focus({ preventScroll: true });
+					if (
+						embedded &&
+						autoStartPrompt &&
+						!autoStartAttempted &&
+						!history?.currentId &&
+						Object.keys(history?.messages ?? {}).length === 0
+					) {
+						autoStartAttempted = true;
+						await submitHandler(autoStartPrompt, { hidden: true });
+					}
 				}
 				return true;
 			} else {
@@ -3634,7 +3674,8 @@
 	const submitPrompt = async (
 		inputContent: string,
 		inputFiles: any[],
-		bridgeRequest: { userMessageId: string; modelId: string } | null = null
+		bridgeRequest: { userMessageId: string; modelId: string } | null = null,
+		hidden = false
 	) => {
 		const _files = structuredClone(inputFiles);
 
@@ -3661,6 +3702,7 @@
 			user_id: $user?.id,
 			content: inputContent,
 			files: _files.length > 0 ? _files : undefined,
+			...(hidden ? { meta: { hidden: true } } : {}),
 			timestamp: Math.floor(Date.now() / 1000), // Unix epoch
 			models: selectedModels
 		};
@@ -3842,7 +3884,7 @@
 	};
 
 	const getChatId = async (_history: typeof history) => {
-		let _chatId = $chatId;
+		let _chatId = chatIdProp || $chatId;
 		// Empty embedded drafts create their backing chat only when the first message is sent.
 		if (!_chatId) {
 			if (embedded && onCreateEmbeddedChat) {
@@ -3876,8 +3918,13 @@
 		userPrompt: string,
 		{
 			_raw = false,
+			hidden = false,
 			bridge: bridgeRequest = null
-		}: { _raw?: boolean; bridge?: { userMessageId: string; modelId: string } | null } = {}
+		}: {
+			_raw?: boolean;
+			hidden?: boolean;
+			bridge?: { userMessageId: string; modelId: string } | null;
+		} = {}
 	): Promise<BridgeSubmission> => {
 		if (embedded && onBeforeNoteSubmit) {
 			try {
@@ -4043,7 +4090,7 @@
 		messageInput?.setText('');
 
 		return (
-			(await submitPrompt(userPrompt, _files, bridgeRequest)) ?? {
+			(await submitPrompt(userPrompt, _files, bridgeRequest, hidden)) ?? {
 				status: 'rejected'
 			}
 		);
@@ -4085,7 +4132,7 @@
 			scrollToBottom();
 		}
 
-		let _chatId = JSON.parse(JSON.stringify($chatId));
+		let _chatId = JSON.parse(JSON.stringify(chatIdProp || $chatId));
 		_history = structuredClone(_history);
 
 		const responseMessageIds: Record<PropertyKey, string> = {};
@@ -5252,32 +5299,34 @@
 				<div class="h-full flex relative max-w-full min-w-0 flex-1 flex-col">
 					<FilesOverlay show={dragged} />
 					{#if embedded}
-						<div
-							class="h-10 shrink-0 flex items-center justify-between gap-2 border-b border-gray-50/80 px-3 text-gray-700 dark:border-gray-850/40 dark:text-gray-200"
-						>
-							<div class="flex min-w-0 items-center gap-2">
-								<EmbeddedChatHistoryDropdown
-									title={embeddedHeaderTitle}
-									chats={embeddedChats}
-									canCreateNew={!!onNewEmbeddedChat &&
-										Object.keys(history?.messages ?? {}).length > 0}
-									{loading}
-									onNewChat={onNewEmbeddedChat}
-									onSelectChat={onSelectEmbeddedChat}
-									onDeleteChat={onDeleteEmbeddedChat}
-								/>
+						{#if !hideEmbeddedHeader}
+							<div
+								class="h-10 shrink-0 flex items-center justify-between gap-2 border-b border-gray-50/80 px-3 text-gray-700 dark:border-gray-850/40 dark:text-gray-200"
+							>
+								<div class="flex min-w-0 items-center gap-2">
+									<EmbeddedChatHistoryDropdown
+										title={embeddedHeaderTitle}
+										chats={embeddedChats}
+										canCreateNew={!!onNewEmbeddedChat &&
+											Object.keys(history?.messages ?? {}).length > 0}
+										{loading}
+										onNewChat={onNewEmbeddedChat}
+										onSelectChat={onSelectEmbeddedChat}
+										onDeleteChat={onDeleteEmbeddedChat}
+									/>
+								</div>
+								<Tooltip content={$i18n.t('Close')} placement="bottom">
+									<button
+										type="button"
+										class="rounded-md p-1 text-gray-500 transition hover:text-gray-900 dark:hover:text-white"
+										on:click={() => onCloseEmbedded?.()}
+										aria-label={$i18n.t('Close')}
+									>
+										<XMark className="size-4" strokeWidth="2" />
+									</button>
+								</Tooltip>
 							</div>
-							<Tooltip content={$i18n.t('Close')} placement="bottom">
-								<button
-									type="button"
-									class="rounded-md p-1 text-gray-500 transition hover:text-gray-900 dark:hover:text-white"
-									on:click={() => onCloseEmbedded?.()}
-									aria-label={$i18n.t('Close')}
-								>
-									<XMark className="size-4" strokeWidth="2" />
-								</button>
-							</Tooltip>
-						</div>
+						{/if}
 					{:else}
 						<Navbar
 							{liveParticipants}
