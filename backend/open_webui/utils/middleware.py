@@ -90,6 +90,7 @@ from open_webui.utils.chat import generate_chat_completion
 from open_webui.utils.chat_id import is_saved_chat_id, is_temporary_chat_id
 from open_webui.utils.code_interpreter import execute_code_jupyter
 from open_webui.utils.context_compaction import compact_messages_for_request
+from open_webui.utils.chain_context_compaction import inject_chain_snapshot, is_chain_chat
 from open_webui.utils.files import (
     convert_markdown_base64_images,
     get_file_url_from_base64,
@@ -2103,6 +2104,7 @@ async def process_chat_payload(request, form_data, user, metadata, model):
     user_message_id = metadata.get('user_message_id')
     pending_assistant_message = None
     chat = await Chats.get_chat_by_id(chat_id) if is_saved_chat_id(chat_id) else None
+    metadata['chain_chat'] = bool(chat and is_chain_chat(chat.meta or {}))
     is_note_chat = bool(chat and (chat.meta or {}).get('internal') is True and (chat.meta or {}).get('type') == 'note')
     use_builtin_tools = is_note_chat or (
         bool(metadata.get('session_id'))
@@ -2197,6 +2199,14 @@ async def process_chat_payload(request, form_data, user, metadata, model):
                 )
         except Exception:
             log.exception('Context compaction failed; continuing with full chat history')
+
+        if metadata.get('chain_chat'):
+            try:
+                form_data['messages'] = await inject_chain_snapshot(
+                    form_data.get('messages', []), chat_id, chat
+                )
+            except Exception:
+                log.exception('Chain snapshot injection failed; continuing without it')
 
     # Compact the full chain, but prepare history separately from the response being resumed.
     if pending_assistant_message is not None:
@@ -6071,6 +6081,14 @@ async def streaming_chat_response_handler(response, ctx):
                                     else 0,
                                     {'role': 'system', 'content': f'[CONVERSATION SUMMARY]\n{context_summary}'},
                                 )
+
+                        if metadata.get('chain_chat'):
+                            try:
+                                new_form_data['messages'] = await inject_chain_snapshot(
+                                    new_form_data.get('messages', []), metadata.get('chat_id')
+                                )
+                            except Exception:
+                                log.exception('Chain snapshot injection failed in tool loop; continuing without it')
 
                         new_form_data = await convert_url_images_to_base64(new_form_data, user=user)
 

@@ -7,6 +7,8 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from open_webui.config import (
+    CHAIN_CONTEXT_COMPACTION_KEEP_TOKENS,
+    CHAIN_CONTEXT_COMPACTION_TOKEN_THRESHOLD,
     CONTEXT_COMPACTION_RETENTION_PERCENTAGE,
     CONTEXT_COMPACTION_TOKEN_THRESHOLD,
     ENABLE_ADMIN_CHAT_ACCESS,
@@ -60,6 +62,11 @@ CHAT_CONFIG_KEYS = {
     'CONTEXT_COMPACTION_TOKEN_CAP': 'chat.context_compaction.token_cap',
     'CONTEXT_COMPACTION_RETENTION_PERCENTAGE': 'chat.context_compaction.retention_percentage',
     'CONTEXT_COMPACTION_PROMPT_TEMPLATE': 'chat.context_compaction.prompt_template',
+    'ENABLE_CHAIN_CONTEXT_COMPACTION': 'chain.context_compaction.enable',
+    'CHAIN_CONTEXT_COMPACTION_MODEL': 'chain.context_compaction.model',
+    'CHAIN_CONTEXT_COMPACTION_TOKEN_THRESHOLD': 'chain.context_compaction.token_threshold',
+    'CHAIN_CONTEXT_COMPACTION_TOKEN_CAP': 'chain.context_compaction.token_cap',
+    'CHAIN_CONTEXT_COMPACTION_KEEP_TOKENS': 'chain.context_compaction.keep_tokens',
     'ENABLE_TOOL_PERMISSIONS': 'chat.tool_permissions.enable',
     'ENABLE_TOOL_SEARCH': 'chat.tool_search.enable',
     'TOOL_SEARCH_DEFER_THRESHOLD': 'chat.tool_search.defer_threshold',
@@ -214,6 +221,11 @@ class ChatConfigForm(BaseModel):
     CONTEXT_COMPACTION_TOKEN_CAP: int | None = None
     CONTEXT_COMPACTION_RETENTION_PERCENTAGE: int | None = None
     CONTEXT_COMPACTION_PROMPT_TEMPLATE: str
+    ENABLE_CHAIN_CONTEXT_COMPACTION: bool = False
+    CHAIN_CONTEXT_COMPACTION_MODEL: str | None = ''
+    CHAIN_CONTEXT_COMPACTION_TOKEN_THRESHOLD: int | None = None
+    CHAIN_CONTEXT_COMPACTION_TOKEN_CAP: int | None = None
+    CHAIN_CONTEXT_COMPACTION_KEEP_TOKENS: int | None = None
     ENABLE_TOOL_PERMISSIONS: bool = False
     ENABLE_TOOL_SEARCH: bool = False
     TOOL_SEARCH_DEFER_THRESHOLD: int = 400
@@ -234,6 +246,16 @@ async def get_chat_config_values() -> dict:
         config['CONTEXT_COMPACTION_TOKEN_CAP'] = config.get('CONTEXT_COMPACTION_TOKEN_THRESHOLD', 80000)
     if config.get('CONTEXT_COMPACTION_RETENTION_PERCENTAGE') is None:
         config['CONTEXT_COMPACTION_RETENTION_PERCENTAGE'] = 40
+    if config.get('CHAIN_CONTEXT_COMPACTION_MODEL') is None:
+        config['CHAIN_CONTEXT_COMPACTION_MODEL'] = ''
+    chain_threshold = config.get('CHAIN_CONTEXT_COMPACTION_TOKEN_THRESHOLD')
+    if chain_threshold is None:
+        chain_threshold = 48000
+        config['CHAIN_CONTEXT_COMPACTION_TOKEN_THRESHOLD'] = chain_threshold
+    if config.get('CHAIN_CONTEXT_COMPACTION_TOKEN_CAP') is None:
+        config['CHAIN_CONTEXT_COMPACTION_TOKEN_CAP'] = chain_threshold
+    if config.get('CHAIN_CONTEXT_COMPACTION_KEEP_TOKENS') is None:
+        config['CHAIN_CONTEXT_COMPACTION_KEEP_TOKENS'] = 8000
     return config
 
 
@@ -874,6 +896,18 @@ async def set_chat_config(form_data: ChatConfigForm, user=Depends(get_admin_user
     if retention_percentage is None:
         retention_percentage = CONTEXT_COMPACTION_RETENTION_PERCENTAGE
     retention_percentage = min(50, max(10, int(retention_percentage)))
+    chain_threshold = max(
+        1,
+        int(
+            form_data.CHAIN_CONTEXT_COMPACTION_TOKEN_THRESHOLD
+            or CHAIN_CONTEXT_COMPACTION_TOKEN_THRESHOLD
+        ),
+    )
+    chain_cap = max(1, int(form_data.CHAIN_CONTEXT_COMPACTION_TOKEN_CAP or chain_threshold))
+    chain_keep_tokens = max(
+        1,
+        int(form_data.CHAIN_CONTEXT_COMPACTION_KEEP_TOKENS or CHAIN_CONTEXT_COMPACTION_KEEP_TOKENS),
+    )
     tool_search_defer_threshold = max(0, int(form_data.TOOL_SEARCH_DEFER_THRESHOLD))
     tool_search_always_loaded = [item.strip() for item in form_data.TOOL_SEARCH_ALWAYS_LOADED if item.strip()]
     await Config.upsert(
@@ -884,6 +918,10 @@ async def set_chat_config(form_data: ChatConfigForm, user=Depends(get_admin_user
                 'CONTEXT_COMPACTION_TOKEN_THRESHOLD': threshold,
                 'CONTEXT_COMPACTION_TOKEN_CAP': token_cap,
                 'CONTEXT_COMPACTION_RETENTION_PERCENTAGE': retention_percentage,
+                'CHAIN_CONTEXT_COMPACTION_MODEL': form_data.CHAIN_CONTEXT_COMPACTION_MODEL or '',
+                'CHAIN_CONTEXT_COMPACTION_TOKEN_THRESHOLD': chain_threshold,
+                'CHAIN_CONTEXT_COMPACTION_TOKEN_CAP': chain_cap,
+                'CHAIN_CONTEXT_COMPACTION_KEEP_TOKENS': chain_keep_tokens,
                 'TOOL_SEARCH_DEFER_THRESHOLD': tool_search_defer_threshold,
                 'TOOL_SEARCH_ALWAYS_LOADED': tool_search_always_loaded,
             }

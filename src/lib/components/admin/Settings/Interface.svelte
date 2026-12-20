@@ -53,6 +53,11 @@
 		CONTEXT_COMPACTION_TOKEN_CAP: 80000,
 		CONTEXT_COMPACTION_RETENTION_PERCENTAGE: 40,
 		CONTEXT_COMPACTION_PROMPT_TEMPLATE: '',
+		ENABLE_CHAIN_CONTEXT_COMPACTION: false,
+		CHAIN_CONTEXT_COMPACTION_MODEL: '',
+		CHAIN_CONTEXT_COMPACTION_TOKEN_THRESHOLD: 48000,
+		CHAIN_CONTEXT_COMPACTION_TOKEN_CAP: 48000,
+		CHAIN_CONTEXT_COMPACTION_KEEP_TOKENS: 8000,
 		ENABLE_TOOL_PERMISSIONS: false,
 		ENABLE_TOOL_SEARCH: false,
 		TOOL_SEARCH_DEFER_THRESHOLD: 400,
@@ -103,6 +108,8 @@
 						features: {
 							...current.features,
 							enable_context_compaction: chatConfig.ENABLE_CONTEXT_COMPACTION,
+							enable_chain_context_compaction:
+								chatConfig.ENABLE_CHAIN_CONTEXT_COMPACTION,
 							enable_tool_permissions: chatConfig.ENABLE_TOOL_PERMISSIONS,
 							enable_title_generation: taskConfig.ENABLE_TITLE_GENERATION,
 							enable_follow_up_generation: taskConfig.ENABLE_FOLLOW_UP_GENERATION,
@@ -401,6 +408,81 @@
 							<code>{'{{MESSAGES}}'}</code>,
 							<code>{'{{CURRENT_DATE}}'}</code>
 						</div>
+					</AdminSettingField>
+				{/if}
+
+				<AdminSettingRow
+					label="Сжатие контекста цепочки"
+					description="Сжимать завершённую часть истории только на безопасной границе шага кооперационной цепочки (чаты с режимом построения)."
+					let:labelId
+				>
+					<Switch bind:state={chatConfig.ENABLE_CHAIN_CONTEXT_COMPACTION} ariaLabelledbyId={labelId} />
+				</AdminSettingRow>
+
+				{#if chatConfig.ENABLE_CHAIN_CONTEXT_COMPACTION}
+					<AdminSettingField
+						label="Модель сжатия цепочки"
+						description="Явно выберите модель для сводки; пустое значение использует текущую модель чата."
+						forId="chain-context-compaction-model"
+					>
+						<SettingsSelect
+							id="chain-context-compaction-model"
+							bind:value={chatConfig.CHAIN_CONTEXT_COMPACTION_MODEL}
+							className="w-full"
+							placeholder={$i18n.t('Select a model')}
+							on:change={() => {
+								chatConfig.CHAIN_CONTEXT_COMPACTION_MODEL = normalizeModelSelection(
+									chatConfig.CHAIN_CONTEXT_COMPACTION_MODEL
+								);
+							}}
+						>
+							<option value="" selected>{$i18n.t('Current Model')}</option>
+							{#each modelOptions as model}
+								<option value={model.id} class="bg-gray-100 dark:bg-gray-700">
+									{model.name}
+									{model?.connection_type === 'local' ? `(${$i18n.t('Local')})` : ''}
+								</option>
+							{/each}
+						</SettingsSelect>
+					</AdminSettingField>
+
+					<AdminSettingField
+						label="Порог токенов цепочки"
+						description="Проверять размер контекста только после завершённого шага; выше порога — сжать завершённую часть истории."
+					>
+						<input
+							type="number"
+							min="1"
+							step="1"
+							class={inputClass}
+							bind:value={chatConfig.CHAIN_CONTEXT_COMPACTION_TOKEN_THRESHOLD}
+						/>
+					</AdminSettingField>
+
+					<AdminSettingField
+						label="Верхняя граница порога цепочки"
+						description="Ограничивает выбираемый порог для модели; это не жёсткий лимит итогового запроса."
+					>
+						<input
+							type="number"
+							min="1"
+							step="1"
+							class={inputClass}
+							bind:value={chatConfig.CHAIN_CONTEXT_COMPACTION_TOKEN_CAP}
+						/>
+					</AdminSettingField>
+
+					<AdminSettingField
+						label="Сохранять свежий хвост, токенов"
+						description="Сколько последних токенов истории оставить дословно рядом со сводкой; граница не рвёт вызов инструмента."
+					>
+						<input
+							type="number"
+							min="1"
+							step="1"
+							class={inputClass}
+							bind:value={chatConfig.CHAIN_CONTEXT_COMPACTION_KEEP_TOKENS}
+						/>
 					</AdminSettingField>
 				{/if}
 

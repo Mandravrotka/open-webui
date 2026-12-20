@@ -51,6 +51,18 @@ async def compact_messages_for_request(
     models: dict,
     system_prompt: str = '',
 ) -> tuple[list[dict], str | None, bool]:
+    from open_webui.utils.chain_context_compaction import (
+        compact_chain_messages_for_request,
+        is_chain_chat_request,
+    )
+
+    if await is_chain_chat_request(metadata):
+        # Chain chats use only the step-boundary policy, never the generic
+        # mid-loop threshold policy.
+        return await compact_chain_messages_for_request(
+            request, user, messages, metadata, model_id, models, system_prompt
+        )
+
     config = await _load_config()
     if not config['enable']:
         return messages, None, False
@@ -157,6 +169,14 @@ async def compact_messages_for_request(
 
 
 async def compact_chat_branch(request, user, chat: Any, model_id: str, models: dict) -> dict:
+    from open_webui.utils.chain_context_compaction import (
+        compact_chain_chat_branch,
+        is_chain_chat,
+    )
+
+    if is_chain_chat(getattr(chat, 'meta', None) or {}):
+        return await compact_chain_chat_branch(request, user, chat, model_id, models)
+
     config = await _load_config()
     if not config['enable']:
         return {'ok': True, 'compacted': False, 'reason': 'disabled'}

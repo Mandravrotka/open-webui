@@ -294,7 +294,12 @@
 			return next;
 		}, 0);
 
-	$: contextCompactionEnabled = Boolean($config?.features?.enable_context_compaction);
+	let chat: any = null;
+
+	$: contextCompactionEnabled = Boolean(
+		$config?.features?.enable_context_compaction ||
+			(chat?.meta?.chain_mode && $config?.features?.enable_chain_context_compaction)
+	);
 
 	const getContextThreshold = () => {
 		const modelId = atSelectedModel?.id ?? selectedModels.find((id) => id);
@@ -427,7 +432,6 @@
 		compactionChatId = $chatId;
 	}
 
-	let chat: any = null;
 	let tags = [];
 
 	// Non-owners may reply when the sharing mode allows it, but cannot save chat edits.
