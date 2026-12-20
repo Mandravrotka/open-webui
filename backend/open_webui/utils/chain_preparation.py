@@ -1246,7 +1246,7 @@ async def build_system_prompt_section(
             )
         ).strip()
         if len(text) >= 80 and ('подготовленный план' in text.lower() or '##' in text):
-            return text
+            return text + '\n\n### Границы режима\n' + _construction_mode_rules(mode)
     raise ChainPreparationError('Не удалось сформировать системный промпт чата.')
 
 
