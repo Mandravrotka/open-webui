@@ -201,25 +201,22 @@
 		has_messages: false,
 		has_assistant: false,
 		pending_question: false,
-		generating: false
+		generating: false,
+		confirmed: false
 	};
 	$: canPlan = Boolean(
-		discussionState.has_assistant &&
-			!discussionState.pending_question &&
-			!discussionState.generating
+		discussionState.confirmed && !discussionState.pending_question && !discussionState.generating
 	);
 	$: canApprove = Boolean(
-		plan?.ready &&
-			!(plan?.open_issues || []).length &&
-			!pendingSources &&
-			!failedSources &&
-			unconfirmedSources === 0 &&
-			!reviewError
+		plan && canPlan && !pendingSources && !failedSources && unconfirmedSources === 0 && !reviewError
 	);
 	$: processingPercent = (() => {
 		const active = sources.filter((source: any) => source.status === 'pending');
 		if (!active.length) return 0;
-		const total = active.reduce((sum: number, source: any) => sum + (source.progress?.percent || 0), 0);
+		const total = active.reduce(
+			(sum: number, source: any) => sum + (source.progress?.percent || 0),
+			0
+		);
 		return Math.round(total / active.length);
 	})();
 
@@ -287,11 +284,7 @@
 		saving = true;
 		const run = (async () => {
 			try {
-				const res = await updateChainPreparationForm(
-					localStorage.token,
-					preparation.id,
-					payload
-				);
+				const res = await updateChainPreparationForm(localStorage.token, preparation.id, payload);
 				preparation = res;
 				data = res.data;
 				if (showToast) toast.success('Черновик сохранён');
@@ -317,10 +310,7 @@
 	const ensureDiscussionChat = async () => {
 		discussionBusy = true;
 		try {
-			const res = await startChainPreparationDiscussion(
-				localStorage.token,
-				preparation.id
-			);
+			const res = await startChainPreparationDiscussion(localStorage.token, preparation.id);
 			if (res?.preparation) applyPreparation(res.preparation, { keepForm: true, keepStage: true });
 			discussionChatId = res?.chat_id || res?.preparation?.data?.discussion_chat_id || '';
 			discussionNeedsStart = Boolean(res?.needs_initial_prompt);
@@ -503,7 +493,8 @@
 	};
 
 	const statusTone = (status: string) => {
-		if (status === 'ok') return 'text-green-700 bg-green-50 dark:text-green-300 dark:bg-green-950/40';
+		if (status === 'ok')
+			return 'text-green-700 bg-green-50 dark:text-green-300 dark:bg-green-950/40';
 		if (status === 'warning')
 			return 'text-amber-700 bg-amber-50 dark:text-amber-300 dark:bg-amber-950/40';
 		if (status === 'error') return 'text-red-700 bg-red-50 dark:text-red-300 dark:bg-red-950/40';
@@ -565,7 +556,9 @@
 </script>
 
 <div class="flex max-h-[90dvh] min-h-[26rem] flex-col text-gray-900 dark:text-gray-100">
-	<div class="flex shrink-0 items-start justify-between gap-3 border-b border-gray-100 px-5 py-3 dark:border-gray-800">
+	<div
+		class="flex shrink-0 items-start justify-between gap-3 border-b border-gray-100 px-5 py-3 dark:border-gray-800"
+	>
 		<div class="min-w-0">
 			<div class="flex flex-wrap items-center gap-2">
 				<button
@@ -576,7 +569,9 @@
 					← К режимам
 				</button>
 				<span class="text-sm font-medium">Предварительная подготовка</span>
-				<span class="rounded-full bg-gray-100 px-2 py-0.5 text-[0.7rem] text-gray-500 dark:bg-gray-800 dark:text-gray-300">
+				<span
+					class="rounded-full bg-gray-100 px-2 py-0.5 text-[0.7rem] text-gray-500 dark:bg-gray-800 dark:text-gray-300"
+				>
 					{MODE_LABELS[mode?.id] || MODE_LABELS[data?.mode] || mode?.id || ''}
 				</span>
 			</div>
@@ -595,18 +590,22 @@
 	</div>
 
 	{#if loading}
-		<div class="flex flex-1 items-center justify-center gap-2 px-5 py-10 text-sm text-gray-500 dark:text-gray-400">
+		<div
+			class="flex flex-1 items-center justify-center gap-2 px-5 py-10 text-sm text-gray-500 dark:text-gray-400"
+		>
 			<Spinner className="size-4" /> Загружаем подготовку…
 		</div>
 	{:else if form}
 		<div class="min-h-0 flex-1 overflow-y-auto px-5 py-4">
 			{#if stage === 'form'}
 				<div class="space-y-5">
-					<div class="rounded-xl bg-blue-50/60 px-3 py-2 text-xs leading-relaxed text-blue-900 dark:bg-blue-950/20 dark:text-blue-100">
+					<div
+						class="rounded-xl bg-blue-50/60 px-3 py-2 text-xs leading-relaxed text-blue-900 dark:bg-blue-950/20 dark:text-blue-100"
+					>
 						<p>
 							<span class="font-medium">Сомневаетесь в пункте?</span>
-							Нажмите «Обсудить подробнее»: ассистент задаст уточняющие вопросы с вариантами ответа
-							и поможет выбрать. Если пункт заполнен, ваше значение станет основой для обсуждения.
+							Нажмите «Обсудить подробнее»: ассистент задаст уточняющие вопросы с вариантами ответа и
+							поможет выбрать. Если пункт заполнен, ваше значение станет основой для обсуждения.
 						</p>
 					</div>
 
@@ -632,7 +631,12 @@
 										? 'border-blue-400 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/40 dark:text-blue-200'
 										: 'border-gray-200 text-gray-600 dark:border-gray-700 dark:text-gray-300'}"
 								>
-									<input type="radio" bind:group={form.criterion} value="price" on:change={scheduleSave} />
+									<input
+										type="radio"
+										bind:group={form.criterion}
+										value="price"
+										on:change={scheduleSave}
+									/>
 									Цена
 								</label>
 								<label
@@ -640,7 +644,12 @@
 										? 'border-blue-400 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/40 dark:text-blue-200'
 										: 'border-gray-200 text-gray-600 dark:border-gray-700 dark:text-gray-300'}"
 								>
-									<input type="radio" bind:group={form.criterion} value="time" on:change={scheduleSave} />
+									<input
+										type="radio"
+										bind:group={form.criterion}
+										value="time"
+										on:change={scheduleSave}
+									/>
 									Срок
 								</label>
 							</div>
@@ -673,7 +682,12 @@
 										? 'border-blue-400 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/40 dark:text-blue-200'
 										: 'border-gray-200 text-gray-600 dark:border-gray-700 dark:text-gray-300'}"
 								>
-									<input type="radio" bind:group={form.budget_mode} value="none" on:change={scheduleSave} />
+									<input
+										type="radio"
+										bind:group={form.budget_mode}
+										value="none"
+										on:change={scheduleSave}
+									/>
 									Без ограничения
 								</label>
 								<label
@@ -681,7 +695,12 @@
 										? 'border-blue-400 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/40 dark:text-blue-200'
 										: 'border-gray-200 text-gray-600 dark:border-gray-700 dark:text-gray-300'}"
 								>
-									<input type="radio" bind:group={form.budget_mode} value="value" on:change={scheduleSave} />
+									<input
+										type="radio"
+										bind:group={form.budget_mode}
+										value="value"
+										on:change={scheduleSave}
+									/>
 									Не более, ₽
 								</label>
 							</div>
@@ -719,7 +738,12 @@
 										? 'border-blue-400 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/40 dark:text-blue-200'
 										: 'border-gray-200 text-gray-600 dark:border-gray-700 dark:text-gray-300'}"
 								>
-									<input type="radio" bind:group={form.deadline_mode} value="none" on:change={scheduleSave} />
+									<input
+										type="radio"
+										bind:group={form.deadline_mode}
+										value="none"
+										on:change={scheduleSave}
+									/>
 									Без ограничения
 								</label>
 								<label
@@ -727,7 +751,12 @@
 										? 'border-blue-400 bg-blue-50 text-blue-700 dark:border-blue-500 dark:bg-blue-950/40 dark:text-blue-200'
 										: 'border-gray-200 text-gray-600 dark:border-gray-700 dark:text-gray-300'}"
 								>
-									<input type="radio" bind:group={form.deadline_mode} value="value" on:change={scheduleSave} />
+									<input
+										type="radio"
+										bind:group={form.deadline_mode}
+										value="value"
+										on:change={scheduleSave}
+									/>
 									Не более, дней
 								</label>
 							</div>
@@ -750,8 +779,8 @@
 							</label>
 							<p class="text-xs leading-relaxed text-gray-500 dark:text-gray-400">
 								Напишите то, чего нет в исходных данных и что важно знать. Цель продукта — построить
-								кооперационную цепочку; подробные вопросы о глубине раскрытия, покупке и производстве
-								обсудим с ассистентом на следующем шаге.
+								кооперационную цепочку; подробные вопросы о глубине раскрытия, покупке и
+								производстве обсудим с ассистентом на следующем шаге.
 							</p>
 							<textarea
 								id="prep-description"
@@ -769,8 +798,8 @@
 							<div>
 								<div class="text-sm font-medium">Исходные данные</div>
 								<p class="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-									Можно выбрать сразу несколько файлов: STEP/IGES, PDF, таблицы и документы.
-									Они обрабатываются параллельно. Нужен хотя бы файл или описание выше.
+									Можно выбрать сразу несколько файлов: STEP/IGES, PDF, таблицы и документы. Они
+									обрабатываются параллельно. Нужен хотя бы файл или описание выше.
 								</p>
 							</div>
 							<div class="flex items-center gap-2">
@@ -823,7 +852,9 @@
 									</span>
 								</div>
 								{#if processingPercent}
-									<div class="h-1.5 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+									<div
+										class="h-1.5 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800"
+									>
 										<div
 											class="h-full rounded-full bg-blue-500 transition-all"
 											style="width: {processingPercent}%"
@@ -841,7 +872,9 @@
 											<div class="min-w-0">
 												<div class="truncate text-sm font-medium">{source.name}</div>
 												<div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-[0.7rem]">
-													<span class="rounded-full bg-gray-100 px-2 py-0.5 text-gray-500 dark:bg-gray-800 dark:text-gray-300">
+													<span
+														class="rounded-full bg-gray-100 px-2 py-0.5 text-gray-500 dark:bg-gray-800 dark:text-gray-300"
+													>
 														{kindLabel(source.kind)}
 													</span>
 													<span class="rounded-full px-2 py-0.5 {statusTone(source.status)}">
@@ -861,11 +894,15 @@
 
 										{#if source.status === 'pending' || (source.progress && (source.progress.percent ?? 100) < 100)}
 											<div class="mt-2 space-y-1">
-												<div class="flex items-center justify-between gap-2 text-[0.7rem] text-gray-500 dark:text-gray-400">
+												<div
+													class="flex items-center justify-between gap-2 text-[0.7rem] text-gray-500 dark:text-gray-400"
+												>
 													<span>{source.progress?.label || 'Обрабатываем файл…'}</span>
 													<span>{source.progress?.percent ?? 0}%</span>
 												</div>
-												<div class="h-1.5 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+												<div
+													class="h-1.5 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800"
+												>
 													<div
 														class="h-full rounded-full bg-blue-500 transition-all"
 														style="width: {source.progress?.percent ?? 0}%"
@@ -896,8 +933,12 @@
 										{/if}
 										{#if source.kind !== 'cad' && source.details?.preview}
 											<details class="mt-2 text-xs text-gray-500 dark:text-gray-400">
-												<summary class="cursor-pointer select-none">Показать фрагмент извлечённого текста</summary>
-												<pre class="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-gray-50 p-2 dark:bg-gray-800/60">{source.details.preview}</pre>
+												<summary class="cursor-pointer select-none"
+													>Показать фрагмент извлечённого текста</summary
+												>
+												<pre
+													class="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-lg bg-gray-50 p-2 dark:bg-gray-800/60">{source
+														.details.preview}</pre>
 											</details>
 										{:else if source.kind === 'cad' && source.details}
 											<button
@@ -911,14 +952,20 @@
 												Показать структуру CAD
 											</button>
 										{/if}
-										<div class="mt-3 flex flex-col gap-2 border-t border-gray-100 pt-2 dark:border-gray-800 sm:flex-row sm:items-center">
-											<label class="flex shrink-0 items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300">
+										<div
+											class="mt-3 flex flex-col gap-2 border-t border-gray-100 pt-2 dark:border-gray-800 sm:flex-row sm:items-center"
+										>
+											<label
+												class="flex shrink-0 items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300"
+											>
 												<input
 													type="checkbox"
 													checked={source.id in pendingConfirm
 														? pendingConfirm[source.id]
 														: Boolean(source.confirmed)}
-													disabled={sourceBusy[source.id] || source.status === 'pending' || source.status === 'error'}
+													disabled={sourceBusy[source.id] ||
+														source.status === 'pending' ||
+														source.status === 'error'}
 													on:change={(event) =>
 														updateSource(source.id, {
 															confirmed: (event.currentTarget as HTMLInputElement).checked
@@ -992,7 +1039,9 @@
 					</div>
 
 					{#if showErrors && validationErrors.length}
-						<div class="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
+						<div
+							class="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300"
+						>
 							<div class="font-medium">Чтобы начать обсуждение, заполните:</div>
 							<ul class="mt-1 space-y-1">
 								{#each validationErrors as error}
@@ -1004,13 +1053,14 @@
 				</div>
 			{:else}
 				<div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_21rem]">
-					<div class="flex min-h-[28rem] flex-col rounded-xl border border-gray-200 dark:border-gray-800">
-						<div class="flex items-center justify-between border-b border-gray-100 px-3 py-2 dark:border-gray-800">
+					<div
+						class="flex min-h-[28rem] flex-col rounded-xl border border-gray-200 dark:border-gray-800"
+					>
+						<div
+							class="flex items-center justify-between border-b border-gray-100 px-3 py-2 dark:border-gray-800"
+						>
 							<div>
 								<span class="text-sm font-medium">Обсуждение плана</span>
-								<span class="ml-2 text-[0.7rem] text-gray-400 dark:text-gray-500">
-									обычный чат Open WebUI с базой знаний
-								</span>
 							</div>
 							<button
 								type="button"
@@ -1021,7 +1071,9 @@
 							</button>
 						</div>
 						{#if discussionBusy && !discussionChatId}
-							<div class="flex flex-1 items-center justify-center gap-2 px-3 py-10 text-xs text-gray-500 dark:text-gray-400">
+							<div
+								class="flex flex-1 items-center justify-center gap-2 px-3 py-10 text-xs text-gray-500 dark:text-gray-400"
+							>
 								<Spinner className="size-4" /> Готовим чат обсуждения…
 							</div>
 						{:else if discussionChatId}
@@ -1036,7 +1088,9 @@
 								/>
 							</div>
 						{:else}
-							<div class="flex flex-1 items-center justify-center px-3 py-10 text-xs text-gray-500 dark:text-gray-400">
+							<div
+								class="flex flex-1 items-center justify-center px-3 py-10 text-xs text-gray-500 dark:text-gray-400"
+							>
 								Чат обсуждения ещё не создан.
 							</div>
 						{/if}
@@ -1056,7 +1110,8 @@
 									</span>
 								{/if}
 								{#if reviewError}
-									<span class="text-red-600 dark:text-red-400">Сверка источников не выполнена.</span>
+									<span class="text-red-600 dark:text-red-400">Сверка источников не выполнена.</span
+									>
 								{/if}
 							</p>
 							<button
@@ -1069,16 +1124,11 @@
 						</div>
 
 						{#if plan && !planBusy}
-							<div class="space-y-3 rounded-xl border border-gray-200 p-3 text-xs dark:border-gray-800">
+							<div
+								class="space-y-3 rounded-xl border border-gray-200 p-3 text-xs dark:border-gray-800"
+							>
 								<div class="flex flex-wrap items-center justify-between gap-2">
 									<span class="font-medium">Итоговый план</span>
-									<span
-										class="rounded-full px-2 py-0.5 text-[0.7rem] {plan.ready
-											? 'bg-green-50 text-green-700 dark:bg-green-950/40 dark:text-green-300'
-											: 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300'}"
-									>
-										{plan.ready ? 'готов к утверждению' : 'нужно обсудить'}
-									</span>
 								</div>
 								{#if plan.summary}
 									<p class="whitespace-pre-wrap leading-relaxed text-gray-600 dark:text-gray-300">
@@ -1086,15 +1136,23 @@
 									</p>
 								{/if}
 								<div class="space-y-1 text-gray-600 dark:text-gray-300">
-									<div><span class="text-gray-400 dark:text-gray-500">Критерий:</span> {plan.criterion || '—'}</div>
+									<div>
+										<span class="text-gray-400 dark:text-gray-500">Критерий:</span>
+										{plan.criterion || '—'}
+									</div>
 									<div>
 										<span class="text-gray-400 dark:text-gray-500">Ограничения:</span>
-										бюджет — {formatNumber(plan.constraints?.budget_rub, ' ₽')}, срок — {formatNumber(
-											plan.constraints?.deadline_days,
-											' дн.'
-										)}
+										бюджет — {plan.constraints?.budget_rub == null
+											? 'без ограничения'
+											: formatNumber(plan.constraints.budget_rub, ' ₽')}, срок — {plan.constraints
+											?.deadline_days == null
+											? 'без ограничения'
+											: formatNumber(plan.constraints.deadline_days, ' дн.')}
 									</div>
-									<div><span class="text-gray-400 dark:text-gray-500">Глубина:</span> {plan.depth || '—'}</div>
+									<div>
+										<span class="text-gray-400 dark:text-gray-500">Глубина:</span>
+										{plan.depth || '—'}
+									</div>
 								</div>
 								{#if (plan.decisions || []).length}
 									<div>
@@ -1106,50 +1164,25 @@
 										</ul>
 									</div>
 								{/if}
-								{#if (plan.source_findings || []).length}
-									<div>
-										<div class="font-medium text-gray-600 dark:text-gray-300">Выводы по источникам</div>
-										<ul class="mt-1 space-y-1 text-gray-600 dark:text-gray-300">
-											{#each plan.source_findings as item}
-												<li>• {item}</li>
-											{/each}
-										</ul>
-									</div>
-								{/if}
-								{#if (plan.resolved_contradictions || []).length}
-									<div>
-										<div class="font-medium text-gray-600 dark:text-gray-300">Разрешённые противоречия</div>
-										<ul class="mt-1 space-y-1 text-gray-600 dark:text-gray-300">
-											{#each plan.resolved_contradictions as item}
-												<li>• {item}</li>
-											{/each}
-										</ul>
-									</div>
-								{/if}
 								{#if (plan.gaps || []).length}
 									<div>
-										<div class="font-medium text-gray-600 dark:text-gray-300">Согласованные пробелы</div>
+										<div class="font-medium text-gray-600 dark:text-gray-300">
+											Согласованные пробелы
+										</div>
 										<ul class="mt-1 space-y-1 text-gray-600 dark:text-gray-300">
 											{#each plan.gaps as gap}
-												<li>• {typeof gap === 'string' ? gap : `${gap.text}${gap.resolution ? `: ${gap.resolution}` : ''}`}</li>
-											{/each}
-										</ul>
-									</div>
-								{/if}
-								{#if (plan.open_issues || []).length}
-									<div class="rounded-lg bg-amber-50 p-2 text-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
-										<div class="font-medium">Осталось обсудить</div>
-										<ul class="mt-1 space-y-1">
-											{#each plan.open_issues as item}
-												<li>• {item}</li>
+												<li>
+													• {typeof gap === 'string'
+														? gap
+														: `${gap.text}${gap.resolution ? `: ${gap.resolution}` : ''}`}
+												</li>
 											{/each}
 										</ul>
 									</div>
 								{/if}
 								{#if !canApprove}
 									<p class="text-[0.7rem] leading-relaxed text-gray-500 dark:text-gray-400">
-										Чтобы утвердить план, разрешите оставшиеся вопросы, подтвердите разбор всех
-										источников и убедитесь, что сверка источников выполнена.
+										Подтвердите разбор всех источников и убедитесь, что сверка источников выполнена.
 									</p>
 								{/if}
 								<button
@@ -1169,7 +1202,9 @@
 										<div class="flex items-center gap-2 text-gray-500 dark:text-gray-400">
 											<Spinner className="size-3.5" /> Формируем итоговый план по обсуждению…
 										</div>
-										<div class="h-1.5 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+										<div
+											class="h-1.5 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800"
+										>
 											<div class="h-full w-1/2 animate-pulse rounded-full bg-blue-500"></div>
 										</div>
 										<p class="text-[0.7rem] leading-relaxed text-gray-400 dark:text-gray-500">
@@ -1178,8 +1213,7 @@
 									</div>
 								{:else if canPlan}
 									<p class="mt-1 leading-relaxed text-gray-500 dark:text-gray-400">
-										Обсуждение дало достаточно вводных. Сформируйте итоговый план — его нужно будет
-										утвердить перед созданием чата цепочки.
+										Вы подтвердили общее понимание. Сформируйте итоговый план построения цепочки.
 									</p>
 									<button
 										type="button"
@@ -1195,7 +1229,7 @@
 										{:else if discussionState.pending_question}
 											Ответьте на вопросы ассистента — после этого можно будет сформировать план.
 										{:else}
-											Сначала обсудите план с ассистентом: он задаст вопросы и поможет собрать вводные.
+											Обсудите решения и подтвердите общее понимание плана.
 										{/if}
 									</p>
 								{/if}
@@ -1207,7 +1241,9 @@
 		</div>
 
 		{#if stage === 'form'}
-			<div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-gray-100 px-5 py-3 dark:border-gray-800">
+			<div
+				class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-gray-100 px-5 py-3 dark:border-gray-800"
+			>
 				<div class="text-xs text-gray-400 dark:text-gray-500">
 					{#if saving}
 						Сохраняем черновик…
@@ -1252,7 +1288,9 @@
 			aria-modal="true"
 			aria-label="Структура CAD"
 		>
-			<div class="flex items-start justify-between gap-3 border-b border-gray-100 px-4 py-3 dark:border-gray-800">
+			<div
+				class="flex items-start justify-between gap-3 border-b border-gray-100 px-4 py-3 dark:border-gray-800"
+			>
 				<div class="min-w-0">
 					<div class="text-sm font-medium">Структура CAD</div>
 					<div class="truncate text-xs text-gray-500 dark:text-gray-400">{cadTreeSource.name}</div>
@@ -1270,17 +1308,24 @@
 				<div class="space-y-1.5">
 					{#each cadTreeRows(cadTreeSource) as row, index}
 						<div
-							class="flex items-start gap-2 rounded-lg border border-gray-100 px-2.5 py-2 text-xs dark:border-gray-800 {row.kind === 'root'
+							class="flex items-start gap-2 rounded-lg border border-gray-100 px-2.5 py-2 text-xs dark:border-gray-800 {row.kind ===
+							'root'
 								? 'bg-blue-50/70 font-medium dark:bg-blue-950/20'
 								: 'ml-5 bg-gray-50/60 dark:bg-gray-800/40'}"
 						>
 							<span class="shrink-0 select-none text-gray-400 dark:text-gray-500">
-								{row.kind === 'root' ? '▣' : index === cadTreeRows(cadTreeSource).length - 1 ? '└─' : '├─'}
+								{row.kind === 'root'
+									? '▣'
+									: index === cadTreeRows(cadTreeSource).length - 1
+										? '└─'
+										: '├─'}
 							</span>
 							<div class="min-w-0">
 								<div class="break-words">{row.label}</div>
 								{#if row.meta}
-									<div class="mt-0.5 text-[0.7rem] text-gray-500 dark:text-gray-400">{row.meta}</div>
+									<div class="mt-0.5 text-[0.7rem] text-gray-500 dark:text-gray-400">
+										{row.meta}
+									</div>
 								{/if}
 							</div>
 						</div>
@@ -1299,7 +1344,8 @@
 					{showCadJson ? 'Скрыть JSON разбора' : 'Показать JSON разбора'}
 				</button>
 				{#if showCadJson}
-					<pre class="mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded-lg bg-gray-50 p-2 text-[0.7rem] dark:bg-gray-800/60">{JSON.stringify(
+					<pre
+						class="mt-2 max-h-56 overflow-auto whitespace-pre-wrap rounded-lg bg-gray-50 p-2 text-[0.7rem] dark:bg-gray-800/60">{JSON.stringify(
 							cadTreeSource.details,
 							null,
 							2

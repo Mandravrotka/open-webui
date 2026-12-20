@@ -5,12 +5,13 @@
 - разбирает CAD установленным инструментом `cad_analyzer` и использует
   извлечённый Open WebUI текст для PDF, таблиц и других документов;
 - ведёт обсуждение и формирует план через выбранную бесплатную модель;
-- после утверждения формирует системный промпт чата и переносит файлы.
+- формирует промпт по подтверждённому обсуждению; при утверждении переносит его и файлы.
 """
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import re
@@ -69,10 +70,7 @@ def normalize_form(raw: dict[str, Any] | None) -> dict[str, Any]:
         'deadline_mode': text('deadline_mode'),
         'deadline_days': number('deadline_days'),
         'description': text('description'),
-        'discuss': {
-            key: bool(discuss_raw.get(key, False))
-            for key in ('criterion', 'budget', 'deadline')
-        },
+        'discuss': {key: bool(discuss_raw.get(key, False)) for key in ('criterion', 'budget', 'deadline')},
     }
 
 
@@ -176,11 +174,7 @@ async def _analyze_cad(text: str, filename: str) -> tuple[dict[str, Any], list[d
             parser = module.parse_iges
         else:
             head = text[:2000]
-            parser = (
-                module.parse_step
-                if 'ISO-10303' in head or 'FILE_SCHEMA' in head
-                else module.parse_iges
-            )
+            parser = module.parse_step if 'ISO-10303' in head or 'FILE_SCHEMA' in head else module.parse_iges
         report = await asyncio.to_thread(parser, text)
     except Exception as exc:
         findings.append(_finding('error', 'parse_error', f'Не удалось разобрать CAD-файл: {exc}'))
@@ -209,9 +203,7 @@ async def _analyze_cad(text: str, filename: str) -> tuple[dict[str, Any], list[d
         findings.append(_finding('warning', 'gap', 'В CAD-файле не найдено ни одной позиции состава.'))
     else:
         without_density = [str(c.get('name') or '?') for c in components if c.get('density_g_cm3') is None]
-        without_material = [
-            str(c.get('name') or '?') for c in components if not c.get('material_named')
-        ]
+        without_material = [str(c.get('name') or '?') for c in components if not c.get('material_named')]
         if without_material:
             findings.append(
                 _finding(
@@ -302,9 +294,7 @@ async def analyze_source(file: Any, progress: Any = None) -> dict[str, Any]:
         if not text:
             source['status'] = 'error'
             source['summary'] = 'Содержимое CAD-файла недоступно.'
-            source['findings'] = [
-                _finding('error', 'read_error', 'Не удалось прочитать содержимое CAD-файла.')
-            ]
+            source['findings'] = [_finding('error', 'read_error', 'Не удалось прочитать содержимое CAD-файла.')]
             await _report_progress(progress, 'error', 100, 'Не удалось прочитать файл')
             return source
         await _report_progress(progress, 'parsing_cad', 45, 'Разбираем структуру CAD')
@@ -327,29 +317,21 @@ async def analyze_source(file: Any, progress: Any = None) -> dict[str, Any]:
     if extraction_status in ('pending', 'processing'):
         source['status'] = 'pending'
         source['summary'] = 'Файл ещё обрабатывается: извлечение текста не завершено.'
-        source['findings'] = [
-            _finding('info', 'pending', 'Дождитесь завершения обработки файла.')
-        ]
-        await _report_progress(
-            progress, 'openwebui_processing', 40, 'Open WebUI извлекает текст файла'
-        )
+        source['findings'] = [_finding('info', 'pending', 'Дождитесь завершения обработки файла.')]
+        await _report_progress(progress, 'openwebui_processing', 40, 'Open WebUI извлекает текст файла')
         return source
     if extraction_status == 'failed':
         error_text = data.get('error') or 'неизвестная ошибка извлечения'
         source['status'] = 'error'
         source['summary'] = f'Не удалось извлечь содержимое файла: {error_text}'
-        source['findings'] = [
-            _finding('error', 'read_error', f'Ошибка чтения файла: {error_text}')
-        ]
+        source['findings'] = [_finding('error', 'read_error', f'Ошибка чтения файла: {error_text}')]
         source['details'] = {'error': error_text}
         await _report_progress(progress, 'error', 100, 'Ошибка извлечения текста')
         return source
     if not content.strip():
         source['status'] = 'error'
         source['summary'] = 'Текстовое содержимое файла не извлечено.'
-        source['findings'] = [
-            _finding('error', 'read_error', 'В файле не извлечён текст; проверьте файл или формат.')
-        ]
+        source['findings'] = [_finding('error', 'read_error', 'В файле не извлечён текст; проверьте файл или формат.')]
         await _report_progress(progress, 'error', 100, 'Текст не извлечён')
         return source
 
@@ -357,9 +339,7 @@ async def analyze_source(file: Any, progress: Any = None) -> dict[str, Any]:
     lines = content.splitlines()
     findings: list[dict[str, str]] = []
     if extraction_status and extraction_status != 'completed':
-        findings.append(
-            _finding('warning', 'parse_error', f'Статус обработки файла: {extraction_status}.')
-        )
+        findings.append(_finding('warning', 'parse_error', f'Статус обработки файла: {extraction_status}.'))
     if len(content.strip()) < 30:
         findings.append(_finding('warning', 'gap', 'Из файла извлечено очень мало текста.'))
     source['details'] = {
@@ -372,9 +352,8 @@ async def analyze_source(file: Any, progress: Any = None) -> dict[str, Any]:
         source['summary'] = f'PDF; извлечено {len(content)} символов, {len(lines)} строк.'
     elif kind == 'table':
         header = lines[0][:300] if lines else ''
-        source['summary'] = (
-            f'Таблица; извлечено {len(content)} символов, {len(lines)} строк.'
-            + (f' Первая строка: {header}' if header else '')
+        source['summary'] = f'Таблица; извлечено {len(content)} символов, {len(lines)} строк.' + (
+            f' Первая строка: {header}' if header else ''
         )
     else:
         source['summary'] = f'Документ; извлечено {len(content)} символов, {len(lines)} строк.'
@@ -444,9 +423,7 @@ async def _model_models(request: Any, user: Any = None):
         await get_all_models(request, user=user)
         models = getattr(request.app.state, 'MODELS', None) or {}
     if CHAIN_PREPARATION_MODEL not in models:
-        raise ChainPreparationError(
-            f'Модель подготовки недоступна: {CHAIN_PREPARATION_MODEL}'
-        )
+        raise ChainPreparationError(f'Модель подготовки недоступна: {CHAIN_PREPARATION_MODEL}')
     return models
 
 
@@ -466,11 +443,7 @@ async def _run_model(
     task_model_params = task_config.get('task.model.params') or {}
     if not isinstance(task_model_params, dict):
         task_model_params = {}
-    task_model_params = {
-        key: value
-        for key, value in task_model_params.items()
-        if value is not None and value != ''
-    }
+    task_model_params = {key: value for key, value in task_model_params.items() if value is not None and value != ''}
     task_model_params.setdefault('max_tokens', max_tokens)
     payload = {
         'model': CHAIN_PREPARATION_MODEL,
@@ -530,10 +503,7 @@ def _form_context(form: dict[str, Any], mode: str) -> str:
         'раскрывать в производство, уточняется в обсуждении.'
     )
     if form['description']:
-        lines.append(
-            'Информация, которую нельзя получить из файлов (со слов пользователя):\n'
-            f'{form["description"]}'
-        )
+        lines.append('Информация, которую нельзя получить из файлов (со слов пользователя):\n' f'{form["description"]}')
     return '\n'.join(lines)
 
 
@@ -659,14 +629,14 @@ def _output_text(output: Any) -> str:
     return ''.join(pieces).strip()
 
 
-def discussion_chat_messages(chat: Any, include_hidden: bool = False) -> list[dict[str, Any]]:
-    """Сообщения скрытого чата обсуждения в порядке ветки."""
+def _discussion_branch(chat: Any) -> list[dict[str, Any]]:
+    """Read only the selected branch, including tool-only assistant messages."""
     content = getattr(chat, 'chat', None) or {}
     history = content.get('history') if isinstance(content.get('history'), dict) else {}
     raw = history.get('messages') if isinstance(history.get('messages'), dict) else {}
     ordered: list[dict[str, Any]] = []
     seen: set[str] = set()
-    current = history.get('currentId') or content.get('current_message_id')
+    current = getattr(chat, 'current_message_id', None) or history.get('currentId') or content.get('current_message_id')
     while current and current in raw and current not in seen:
         seen.add(str(current))
         message = raw.get(current)
@@ -675,12 +645,54 @@ def discussion_chat_messages(chat: Any, include_hidden: bool = False) -> list[di
             current = message.get('parentId')
         else:
             break
+    if current:
+        return []  # An orphaned/cyclic branch is not a final confirmation.
     ordered.reverse()
-    if not ordered:
-        ordered = sorted(
-            [item for item in raw.values() if isinstance(item, dict)],
-            key=lambda item: item.get('timestamp') or 0,
-        )
+    return ordered
+
+
+def _json_object(value: Any) -> dict[str, Any]:
+    try:
+        parsed = value if isinstance(value, dict) else json.loads(value)
+    except (TypeError, ValueError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+def _is_plan_confirmation(item: dict[str, Any]) -> bool:
+    questions = _json_object(item.get('arguments')).get('questions')
+    if not isinstance(questions, list) or len(questions) != 1:
+        return False
+    question = questions[0]
+    if not isinstance(question, dict) or question.get('id') != 'plan_confirmation':
+        return False
+    options = question.get('options')
+    return bool(
+        isinstance(options, list)
+        and options
+        and isinstance(options[0], dict)
+        and str(options[0].get('label') or '').strip().casefold() == 'да, подтверждаю'
+    )
+
+
+def preparation_plan_revision(data: dict[str, Any], chat: Any) -> str:
+    """Detect changed inputs/selected discussion without storing a second full history."""
+    snapshot = {
+        'inputs': {
+            key: data.get(key) for key in ('form', 'sources', 'source_review', 'messages', 'discussion_chat_id')
+        },
+        'branch': [
+            {key: message.get(key) for key in ('role', 'content', 'output', 'done')}
+            for message in _discussion_branch(chat)
+        ],
+        'invalidated': (getattr(chat, 'chat', None) or {}).get('preparation_invalidated_confirmation_ids'),
+    }
+    return hashlib.sha256(json.dumps(snapshot, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+def discussion_chat_messages(chat: Any, include_hidden: bool = False) -> list[dict[str, Any]]:
+    """Сообщения и сохранённые ответы карточек в порядке текущей ветки."""
+    ordered = _discussion_branch(chat)
     messages: list[dict[str, Any]] = []
     for message in ordered:
         meta = message.get('meta') if isinstance(message.get('meta'), dict) else {}
@@ -692,6 +704,20 @@ def discussion_chat_messages(chat: Any, include_hidden: bool = False) -> list[di
         text = message.get('content') if isinstance(message.get('content'), str) else ''
         if not text.strip():
             text = _output_text(message.get('output'))
+        # ask_user answers are tool results, not separate user chat messages.
+        # Preserve the question and its answer so plan formation cannot reopen
+        # a contradiction that the user has already resolved in a card.
+        if role == 'assistant':
+            for item in message.get('output') or []:
+                if not isinstance(item, dict):
+                    continue
+                if item.get('type') == 'function_call' and item.get('name') == 'ask_user':
+                    text += '\nВопросы пользователю: ' + str(item.get('arguments') or '')
+                elif item.get('type') == 'function_call_output':
+                    parts = item.get('output') or []
+                    if isinstance(parts, list):
+                        result_text = '\n'.join(str(part.get('text') or '') for part in parts if isinstance(part, dict))
+                        text += '\nРезультат инструмента: ' + result_text
         if not text.strip():
             continue
         messages.append(
@@ -706,23 +732,33 @@ def discussion_chat_messages(chat: Any, include_hidden: bool = False) -> list[di
 
 def discussion_state_from_chat(chat: Any) -> dict[str, Any]:
     if not chat:
-        return {'has_messages': False, 'has_assistant': False, 'pending_question': False, 'generating': False}
+        return {
+            'has_messages': False,
+            'has_assistant': False,
+            'pending_question': False,
+            'generating': False,
+            'confirmed': False,
+        }
     messages = discussion_chat_messages(chat, include_hidden=False)
     content = getattr(chat, 'chat', None) or {}
-    history = content.get('history') if isinstance(content.get('history'), dict) else {}
-    raw = history.get('messages') if isinstance(history.get('messages'), dict) else {}
+    branch = _discussion_branch(chat)
     visible_raw = [
         message
-        for message in raw.values()
+        for message in branch
         if isinstance(message, dict)
         and message.get('role') in ('user', 'assistant')
         and not (isinstance(message.get('meta'), dict) and message['meta'].get('hidden'))
     ]
     pending_question = False
+    confirmed = False
+    invalidated = set(content.get('preparation_invalidated_confirmation_ids') or [])
     latest_assistant: dict[str, Any] | None = None
-    for message in raw.values():
+    for message in branch:
+        if message.get('role') == 'user' and not (message.get('meta') or {}).get('hidden'):
+            confirmed = False
         if not isinstance(message, dict) or message.get('role') != 'assistant':
             continue
+        latest_assistant = message
         output = message.get('output')
         if isinstance(output, list):
             result_ids = {
@@ -731,6 +767,49 @@ def discussion_state_from_chat(chat: Any) -> dict[str, Any]:
                 if isinstance(item, dict) and item.get('type') == 'function_call_output'
             }
             for item in output:
+                if not isinstance(item, dict) or item.get('type') != 'function_call' or item.get('name') != 'ask_user':
+                    continue
+                # Any new round (including a cancellation or malformed answer)
+                # supersedes the previous final confirmation.
+                confirmed = False
+                call_id = item.get('call_id') or item.get('id')
+                if (
+                    call_id
+                    and item.get('status') == 'completed'
+                    and call_id not in invalidated
+                    and _is_plan_confirmation(item)
+                ):
+                    for result in output:
+                        if (
+                            not isinstance(result, dict)
+                            or result.get('type') != 'function_call_output'
+                            or result.get('call_id') != call_id
+                        ):
+                            continue
+                        parts = result.get('output')
+                        result_text = ''.join(
+                            str(part.get('text') or '')
+                            for part in (parts if isinstance(parts, list) else [])
+                            if isinstance(part, dict) and part.get('type') == 'input_text'
+                        )
+                        payload = _json_object(result_text)
+                        answers = payload.get('answers')
+                        answer = answers.get('plan_confirmation') if isinstance(answers, dict) else None
+                        if (
+                            result.get('status') == 'completed'
+                            and payload.get('status') == 'answered'
+                            and isinstance(answer, dict)
+                        ):
+                            confirmed = (
+                                answer.get('type') == 'option'
+                                and type(answer.get('option_index')) is int
+                                and answer['option_index'] == 0
+                            ) or (
+                                answer.get('type') == 'other'
+                                and str(answer.get('text') or '').strip().casefold()
+                                in {'да', 'да, подтверждаю', 'подтверждаю'}
+                            )
+                        break
                 if (
                     isinstance(item, dict)
                     and item.get('type') == 'function_call'
@@ -739,10 +818,6 @@ def discussion_state_from_chat(chat: Any) -> dict[str, Any]:
                     and item.get('status') in {'pending', 'queued', 'requires_approval', 'in_progress'}
                 ):
                     pending_question = True
-        if latest_assistant is None or (message.get('timestamp') or 0) >= (
-            latest_assistant.get('timestamp') or 0
-        ):
-            latest_assistant = message
     generating = bool(
         latest_assistant
         and latest_assistant.get('done') is False
@@ -755,7 +830,49 @@ def discussion_state_from_chat(chat: Any) -> dict[str, Any]:
         or any(message.get('role') == 'assistant' for message in visible_raw),
         'pending_question': pending_question,
         'generating': generating,
+        'confirmed': confirmed,
     }
+
+
+async def invalidate_discussion_confirmation(user: Any, chat_id: str | None) -> None:
+    """Invalidate an old final confirmation after preparation inputs change."""
+    if not chat_id:
+        return
+    from open_webui.models.chats import Chats
+
+    chat = await Chats.get_chat_by_id(str(chat_id))
+    meta = (getattr(chat, 'meta', None) or {}) if chat else {}
+    if (
+        not chat
+        or chat.user_id != user.id
+        or meta.get('internal') is not True
+        or meta.get('type') != 'chain_preparation'
+    ):
+        return
+    content = chat.chat or {}
+    history = content.get('history') if isinstance(content.get('history'), dict) else {}
+    raw = history.get('messages') if isinstance(history.get('messages'), dict) else {}
+    invalidated = set(content.get('preparation_invalidated_confirmation_ids') or [])
+    previous = set(invalidated)
+    for message in raw.values():
+        if not isinstance(message, dict) or message.get('role') != 'assistant':
+            continue
+        for item in message.get('output') or []:
+            if not isinstance(item, dict) or item.get('type') != 'function_call':
+                continue
+            if item.get('name') != 'ask_user' or not _is_plan_confirmation(item):
+                continue
+            call_id = item.get('call_id') or item.get('id')
+            if call_id:
+                invalidated.add(str(call_id))
+    if invalidated != previous:
+        # Keep this outside history: stale client saves and in-flight assistant
+        # protection must not restore an old confirmation or alter its answer.
+        updated = await Chats.update_chat_by_id(
+            chat.id, {'preparation_invalidated_confirmation_ids': sorted(invalidated)}
+        )
+        if not updated:
+            raise ChainPreparationError('Не удалось сбросить подтверждение обсуждения.')
 
 
 def build_discussion_system_prompt(data: dict[str, Any], mode: str) -> str:
@@ -763,31 +880,55 @@ def build_discussion_system_prompt(data: dict[str, Any], mode: str) -> str:
     source_blocks = _source_review_context(sources) if sources else 'Файлы не прикладывались.'
     return (
         'Ты — ассистент предварительной подготовки кооперационной цепочки. '
-        'Твоя задача — методом последовательного интервью (grilling) довести пользователя до общего '
+        'Твоя задача — методом последовательного интервью довести пользователя до общего '
         'понимания критерия, ограничений, глубины раскрытия, материалов и исходных данных до начала '
         'построения цепочки. Не строй цепочку, не создавай узлы и не назначай подрядчиков.\n\n'
-        'Правила диалога:\n'
-        '- Вопросы задавай через инструмент ask_user: 1–3 вопроса за вызов, у каждого 2–3 варианта '
-        'с коротким пояснением; рекомендуемый вариант ставь первым (интерфейс сам пометит его). '
-        'ask_user должен быть единственным вызовом инструмента в этом ходе. Не задавай вопросы '
-        'простыми списком в тексте, если доступен ask_user. Пользователь всегда может написать свой ответ.\n'
-        '- Не переспрашивай то, что уже есть в форме или разборе источников. Спрашивай по одному '
-        'раунду frontier-вопросов за раз: сначала то, без чего нельзя двигаться дальше, затем уточнения.\n'
-        '- Факты ищи сам в базе знаний инструментами knowledge: query_knowledge_files, '
-        'grep_knowledge_files, list_knowledge, view_knowledge_file. Не угадывай материал по названию '
-        'или по одному слову «пластик»: если пользователь назвал класс материала и известна плотность '
-        'из CAD, найди в базе подходящие марки/стандарты и предложи подтвердить конкретный вариант. '
-        'Плотность из файла — основание гипотезы, а не назначенный материал.\n'
+        '### Как вести обсуждение\n'
+        'Твоя задача — последовательным интервью довести пользователя до общего понимания плана. '
+        'Держи в голове дерево решений: каждое решение — ветка, от которой зависят следующие решения. '
+        'Работай по раундам.\n'
+        'Граница вопросов — все решения, чьи предпосылки уже согласованы: вопросы, которые можно задать '
+        'сейчас, не угадывая ещё не прозвучавшие ответы. В одном раунде задавай всю текущую границу. Вопросы нумеруй; '
+        'рекомендуемый ответ ставь первым вариантом (ask_user сам пометит его). Формулируй вопрос так, '
+        'чтобы «да» или выбор первого варианта означали согласие с рекомендацией. Затем жди ответов '
+        'пользователя до следующего раунда.\n'
+        'Ответы пользователя меняют дерево: согласованные решения расширяют границу вопросов и открывают '
+        'зависимые вопросы. После каждого раунда пересчитывай её. Если ответ на вопрос зависит '
+        'от ещё открытого вопроса этого раунда, перенеси его на следующий раунд.\n'
+        'Инструмент ask_user принимает 1–3 вопроса за вызов и должен быть единственным вызовом инструмента '
+        'в этом ходе. Если на текущей границе больше трёх вопросов, сначала спроси самые важные; остальные перенеси '
+        'на следующий раунд. Аргументы ask_user — JSON-объект; questions и options передавай массивами '
+        'объектов, не строками с JSON. У каждого вопроса нужны id, header, question и 2–3 options, '
+        'у каждого варианта — label и description. Пользователь также может ответить свободным текстом.\n'
+        'Поиск фактов — твоя работа, а не пользователя. Ищи сведения в базе знаний через '
+        'query_knowledge_files, grep_knowledge_files, list_knowledge и view_knowledge_file; не спрашивай '
+        'о том, что можешь проверить сам. Если для факта нужна отдельная проверка файлов или инструментов, '
+        'запусти узкую задачу через delegate_task в новом контексте с background=true. Не жди её завершения: '
+        'зависящие от результата вопросы отложи, а независимую часть текущей границы спроси сейчас. '
+        'Если нужно и делегировать поиск, и задать вопросы, сначала отдельным вызовом запусти поиск, '
+        'не ожидая результата; затем отдельным ходом вызови ask_user. Решения остаются за пользователем: '
+        'выноси их на ask_user и жди ответа.\n'
+        '- Не переспрашивай то, что уже есть в форме или разборе источников. Не угадывай материал по '
+        'названию или по одному слову «пластик»: если пользователь назвал класс материала и известна '
+        'плотность из CAD, найди в базе подходящие марки/стандарты и предложи подтвердить конкретный '
+        'вариант. Плотность из файла — факт о плотности, но не назначенный материал.\n'
         '- Данные пользователя дополняют файлы: если пользователь называет материал или свойство, '
         'которого нет в CAD, и это не противоречит файлу, это закрытие пробела, а не противоречие. '
         'Противоречие фиксируй только при взаимоисключающих сведениях.\n'
         '- Не выдумывай факты, цены, ГОСТы и предприятия. Если данных нет, предложи согласовать '
         'пробел и зафиксировать решение.\n'
-        '- Начальная глубина раскрытия — один уровень состава; обсуди, какие элементы покупать, '
-        'а какие раскрывать в производство. Помогай сформулировать решения для итогового плана.\n'
-        '- Когда тема закрыта, коротко подведи итог и предложи пользователю сформировать итоговый план '
-        'кнопкой в окне подготовки. Сам план не подменяй.\n'
-        '- Отвечай по-русски, кратко и по делу. Не используй инструменты chain_state, cad_analyzer, '
+        '- Начальная глубина раскрытия — один уровень состава. Для каждого элемента обсуди варианты '
+        'закупки, производства или сравнения обоих вариантов. Если вопрос о том, покупать элемент или '
+        'производить, рекомендуемым первым вариантом всегда предлагай «Сравнить оба варианта: купить '
+        'готовое и рассмотреть изготовление», затем варианты «Купить готовое» и «Раскрыть в производство».\n'
+        '- Когда граница вопросов пуста, ничего не оставляй молча допущенным. Задай отдельный вопрос ask_user с id '
+        'plan_confirmation: первый вариант «Да, подтверждаю» — пользователь подтверждает общее понимание '
+        'и завершение обсуждения; второй вариант — «Нет, хочу продолжить», чтобы открыть следующий раунд. '
+        'Если пользователь продолжает, снова пересчитай границу вопросов. После подтверждения коротко подведи итог '
+        'и предложи нажать «Сформировать план». Не оценивай готовность и не формируй сам план в чате.\n'
+        '- Не начинай построение цепочки и не выполняй другие действия до явного подтверждения общего '
+        'понимания пользователем.\n'
+        '- Отвечай по-русски, кратко и по делу. Не используй инструменты chain_state, cad_analyzer и '
         'generate_chain_diagram и не добавляй служебных пометок.\n\n'
         '### Форма пользователя\n'
         + _form_context(data.get('form') or {}, mode)
@@ -904,17 +1045,11 @@ async def build_plan(
         'Сформируй итоговый план предварительной подготовки кооперационной цепочки по форме, '
         'проверке источников и ходу обсуждения. Цель продукта всегда одна — построить '
         'кооперационную цепочку по исходным данным; не выдумывай отдельную цель пользователя. '
-        'План должен быть понятен пользователю и содержать только согласованные вещи. '
-        'Если важное противоречие или вопрос остались неразрешёнными, поставь ready=false и '
-        'перечисли их в open_issues. Если сведений не хватает и пользователь согласовал пробел, '
-        'опиши его в gaps с согласованным решением. Учитывай, что сведения пользователя вне файлов '
-        'закрывают пробелы источников, если не противоречат им. ready=true допустим, когда '
-        'согласованы критерий, ограничения, глубина раскрытия, работа с противоречиями и пробелы: '
-        'отсутствующие цены поставщиков, точные марки материалов, наименование позиций и другие '
-        'данные, которые собираются уже при построении цепочки, не блокируют подготовку, если '
-        'пользователь согласился искать их на следующем этапе. Не выноси такие согласованные пробелы '
-        'в open_issues. В open_issues оставляй только то, что действительно требует ответа '
-        'пользователя до начала построения.\n'
+        'Составь понятное пользователю краткое резюме подтверждённого обсуждения и структурированные '
+        'вводные для системного промпта. Не оценивай готовность, не принимай решения за пользователя '
+        'и не возвращай поля ready или open_issues. Сохрани решения пользователя и договорённость '
+        'уточнить недостающие факты во время построения цепочки. Если обсуждение не подтверждено, '
+        'этот запрос не должен выполняться.\n'
         'Верни строго JSON без markdown и пояснений:\n'
         '{\n'
         '  "summary": "краткое резюме плана",\n'
@@ -925,14 +1060,11 @@ async def build_plan(
         '  "decisions": ["..."],\n'
         '  "source_findings": ["..."],\n'
         '  "resolved_contradictions": ["..."],\n'
-        '  "gaps": [{"text": "...", "resolution": "..."}],\n'
-        '  "open_issues": ["..."],\n'
-        '  "ready": true\n'
+        '  "gaps": [{"text": "...", "resolution": "..."}]\n'
         '}\n'
         'Пиши строго по-русски; сохраняй только технические обозначения и имена из источников. '
         'Не используй слова других языков и не добавляй служебных фраз о конфиденциальности. '
-        'Не придумывай данные, которых нет в контексте.\n\n'
-        + _preparation_context(data, mode, include_messages=True)
+        'Не придумывай данные, которых нет в контексте.\n\n' + _preparation_context(data, mode, include_messages=True)
     )
     text = await _run_model(
         request,
@@ -988,12 +1120,8 @@ async def build_plan(
         'depth': str(parsed.get('depth') or ''),
         'decisions': [str(item) for item in (parsed.get('decisions') or []) if item],
         'source_findings': [str(item) for item in (parsed.get('source_findings') or []) if item],
-        'resolved_contradictions': [
-            str(item) for item in (parsed.get('resolved_contradictions') or []) if item
-        ],
+        'resolved_contradictions': [str(item) for item in (parsed.get('resolved_contradictions') or []) if item],
         'gaps': gaps,
-        'open_issues': [str(item) for item in (parsed.get('open_issues') or []) if item],
-        'ready': bool(parsed.get('ready')),
         'generated_at': int(time.time()),
     }
 
@@ -1018,7 +1146,11 @@ def _plan_context(plan: dict[str, Any]) -> str:
         'Ограничения: бюджет — '
         + (f'{constraints.get("budget_rub")} руб.' if constraints.get('budget_rub') is not None else 'без ограничения')
         + ', срок — '
-        + (f'{constraints.get("deadline_days")} дн.' if constraints.get('deadline_days') is not None else 'без ограничения')
+        + (
+            f'{constraints.get("deadline_days")} дн.'
+            if constraints.get('deadline_days') is not None
+            else 'без ограничения'
+        )
     )
     lines.append(f'Глубина раскрытия: {plan.get("depth") or ""}')
     for title, key in (
@@ -1170,6 +1302,10 @@ async def create_chain_chat_from_preparation(
         'chain_mode': preparation.mode,
         'chain_preparation_id': preparation.id,
         'chain_system_prompt': system_prompt,
+        'chain_initial_prompt': (
+            'Начни построение кооперационной цепочки по утверждённому плану и исходным данным. '
+            'Выполни первый предписанный шаг и продолжай работу по правилам системного промпта.'
+        ),
     }
     form = ChatForm(chat=chat_payload, meta=meta, variables={}, folder_id=None)
     chat = await Chats.insert_new_chat(str(uuid4()), user.id, form)
@@ -1212,17 +1348,16 @@ def validate_for_approval(data: dict[str, Any], plan: dict[str, Any] | None) -> 
             errors.append(f'Подтвердите разбор источника «{source.get("name")}».')
     if not plan:
         errors.append('Сначала сформируйте итоговый план.')
-    else:
-        if not plan.get('ready'):
-            errors.append('План не готов: остались неразрешённые вопросы.')
-        if plan.get('open_issues'):
-            errors.append('План содержит неразрешённые вопросы: ' + '; '.join(plan['open_issues']))
     return errors
 
 
 def apply_form_update(data: dict[str, Any], raw_form: dict[str, Any]) -> dict[str, Any]:
-    data['form'] = normalize_form_for_storage(raw_form)
+    normalized = normalize_form_for_storage(raw_form)
+    if data.get('form') == normalized:
+        return data
+    data['form'] = normalized
     data['plan'] = None
+    data['system_prompt'] = ''
     return data
 
 
@@ -1236,6 +1371,7 @@ def attach_sources(data: dict[str, Any], new_sources: list[dict[str, Any]]) -> d
     data['sources'] = existing
     data['source_review'] = None
     data['plan'] = None
+    data['system_prompt'] = ''
     return data
 
 
@@ -1258,6 +1394,7 @@ def update_source_confirmation(
     if not found:
         raise ChainPreparationError('Источник не найден в подготовке.')
     data['plan'] = None
+    data['system_prompt'] = ''
     return data
 
 
@@ -1268,4 +1405,5 @@ def remove_source(data: dict[str, Any], file_id: str) -> dict[str, Any]:
     data['sources'] = sources
     data['source_review'] = None
     data['plan'] = None
+    data['system_prompt'] = ''
     return data

@@ -76,6 +76,7 @@
 	import { acquireWakeLock } from '$lib/utils/wakeLock';
 	import { routeAvatarAnimation } from '$lib/utils/voice-avatar';
 	import { createTemporaryChatId, isTemporaryChatId } from '$lib/utils/chatId';
+	import { createChatAutoStarter } from '$lib/chain/auto-start';
 	import {
 		applyResponseStreamEvent,
 		getOutputText,
@@ -299,7 +300,38 @@
 
 	let chat: any = null;
 	let isPreparationChat = false;
-	let autoStartAttempted = false;
+	const autoStartChat = createChatAutoStarter();
+	const maybeAutoStart = async () => {
+		const initialPrompt = embedded
+			? autoStartPrompt
+			: chat?.meta?.chain_mode
+				? chat?.meta?.chain_initial_prompt ||
+					'Начни построение кооперационной цепочки по утверждённому плану и исходным данным. Выполни первый предписанный шаг и продолжай работу по правилам системного промпта.'
+				: '';
+		await autoStartChat({
+			id: $chatId,
+			prompt: initialPrompt,
+			empty: !history?.currentId && Object.keys(history?.messages ?? {}).length === 0,
+			ready:
+				!loading &&
+				chat?.id === $chatId &&
+				Boolean($socket?.connected) &&
+				(embedded || !$showChainModePicker) &&
+				selectedModels.length > 0 &&
+				selectedModels.every((id) => $models.some((model) => model.id === id)),
+			submit: submitHandler
+		}).catch((error) => toast.error(String(error)));
+	};
+	$: if (
+		!loading &&
+		chat &&
+		$models.length &&
+		$socket &&
+		(autoStartPrompt || !embedded) &&
+		(embedded || !$showChainModePicker)
+	) {
+		void maybeAutoStart();
+	}
 	const restoreEmbeddedStores = Boolean(embedded && chatIdProp);
 	const previousChatId = restoreEmbeddedStores ? get(chatId) : '';
 	const previousChatTitle = restoreEmbeddedStores ? get(chatTitle) : '';
@@ -308,7 +340,7 @@
 
 	$: contextCompactionEnabled = Boolean(
 		$config?.features?.enable_context_compaction ||
-			(chat?.meta?.chain_mode && $config?.features?.enable_chain_context_compaction)
+		(chat?.meta?.chain_mode && $config?.features?.enable_chain_context_compaction)
 	);
 
 	const getContextThreshold = () => {
@@ -1478,11 +1510,7 @@
 				void refreshChat();
 			});
 	};
-	$: syncChatRoom(
-		$socket,
-		!embedded && $showChainModePicker ? '' : $chatId,
-		$temporaryChatEnabled
-	);
+	$: syncChatRoom($socket, !embedded && $showChainModePicker ? '' : $chatId, $temporaryChatEnabled);
 
 	const chatEventHandler = async (event, cb) => {
 		// The chat behind the preparation modal must not consume events meant
@@ -1921,6 +1949,7 @@
 
 	const handleSocketConnect = async () => {
 		clearTyping();
+		void maybeAutoStart();
 		if (!$chatId || $temporaryChatEnabled) return;
 		joinedChatId = '';
 		syncChatRoom($socket, $chatId, $temporaryChatEnabled);
@@ -3102,16 +3131,6 @@
 					if (signal.aborted) return;
 					if (!$page.url.searchParams.has('message')) scrollToBottom();
 					messageInput?.focus({ preventScroll: true });
-					if (
-						embedded &&
-						autoStartPrompt &&
-						!autoStartAttempted &&
-						!history?.currentId &&
-						Object.keys(history?.messages ?? {}).length === 0
-					) {
-						autoStartAttempted = true;
-						await submitHandler(autoStartPrompt, { hidden: true });
-					}
 				}
 				return true;
 			} else {
@@ -5717,9 +5736,9 @@
 						{eventTarget}
 						{codeInterpreterEnabled}
 					/>
-				{#if chat?.meta?.chain_mode}
-					<ChainControls {history} chatId={$chatId} chatUser={chatOwner} {showMessage} />
-				{/if}
+					{#if chat?.meta?.chain_mode}
+						<ChainControls {history} chatId={$chatId} chatUser={chatOwner} {showMessage} />
+					{/if}
 				{/if}
 			</div>
 		</div>

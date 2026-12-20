@@ -11,6 +11,7 @@ import asyncio
 import copy
 import logging
 import time
+from types import SimpleNamespace
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from open_webui.constants import ERROR_MESSAGES
@@ -40,6 +41,8 @@ from open_webui.utils.chain_preparation import (
     ensure_discussion_chat,
     get_accessible_file,
     get_base_system_prompt,
+    invalidate_discussion_confirmation,
+    preparation_plan_revision,
     remove_source,
     review_sources,
     send_preparation_message,
@@ -100,11 +103,18 @@ async def _mutate_data(id: str, user_id: str, mutator, *, status: str | None = N
         if status is None and preparation.status != 'draft':
             raise _bad_request('Подготовка уже завершена и преобразована в чат.')
         data = copy.deepcopy(preparation.data or {})
+        input_keys = ('form', 'sources', 'source_review')
+        before_inputs = copy.deepcopy({key: data.get(key) for key in input_keys})
         result = mutator(data)
         if asyncio.iscoroutine(result):
             result = await result
         if isinstance(result, dict):
             data = result
+        if before_inputs != {key: data.get(key) for key in input_keys}:
+            await invalidate_discussion_confirmation(SimpleNamespace(id=user_id), data.get('discussion_chat_id'))
+            data['plan'] = None
+            data['system_prompt'] = ''
+            data.pop('plan_revision', None)
         return await ChainPreparations.update_data(id, user_id, data, status=status)
 
 
@@ -121,13 +131,32 @@ async def _patch_source(id: str, user_id: str, file_id: str, patch: dict):
     return await _mutate_data(id, user_id, apply)
 
 
+async def _get_discussion_chat(preparation: ChainPreparationModel, data: dict):
+    chat_id = data.get('discussion_chat_id')
+    chat = await Chats.get_chat_by_id(str(chat_id)) if chat_id else None
+    if chat:
+        meta = getattr(chat, 'meta', None) or {}
+        if (
+            chat.user_id != preparation.user_id
+            or meta.get('internal') is not True
+            or meta.get('type') != 'chain_preparation'
+            or meta.get('chain_preparation_id') != preparation.id
+        ):
+            raise _not_found()
+    return chat
+
+
 async def _with_discussion_state(preparation: ChainPreparationModel | None):
     if preparation is None:
         return None
     data = copy.deepcopy(preparation.data or {})
-    chat_id = data.get('discussion_chat_id')
-    chat = await Chats.get_chat_by_id(str(chat_id)) if chat_id else None
+    chat = await _get_discussion_chat(preparation, data)
     data['discussion_state'] = discussion_state_from_chat(chat)
+    if data.get('plan_revision'):
+        sync_discussion_messages(data, chat)
+        if data['plan_revision'] != preparation_plan_revision(data, chat):
+            data['plan'] = None
+            data['system_prompt'] = ''
     return preparation.model_copy(update={'data': data})
 
 
@@ -152,7 +181,11 @@ async def _wait_for_file_processing(file, progress, timeout: float = 240.0):
         if state not in ('pending', 'processing'):
             return current
         percent = 30 if state == 'pending' else 50
-        label = 'Open WebUI: файл в очереди на извлечение текста' if state == 'pending' else 'Open WebUI извлекает текст файла'
+        label = (
+            'Open WebUI: файл в очереди на извлечение текста'
+            if state == 'pending'
+            else 'Open WebUI извлекает текст файла'
+        )
         await progress('openwebui_processing', percent, label)
         if time.time() >= deadline:
             return await _with_file_data(
@@ -316,9 +349,7 @@ async def add_chain_preparation_sources(
                 {
                     'status': 'error',
                     'summary': f'Не удалось разобрать файл: {exc}',
-                    'findings': [
-                        {'level': 'error', 'kind': 'parse_error', 'text': f'Ошибка разбора: {exc}'}
-                    ],
+                    'findings': [{'level': 'error', 'kind': 'parse_error', 'text': f'Ошибка разбора: {exc}'}],
                     'details': {'error': str(exc)},
                     'progress': {'stage': 'error', 'percent': 100, 'label': 'Ошибка разбора'},
                 },
@@ -349,6 +380,7 @@ async def add_chain_preparation_sources(
             if current_ids == source_ids:
                 current['source_review'] = review
                 current['plan'] = None
+                current['system_prompt'] = ''
             return current
 
         latest = await _mutate_data(id, user.id, save_review) or latest
@@ -361,8 +393,7 @@ async def review_chain_preparation_sources(
     request: Request,
     user=Depends(get_verified_user),
 ):
-    await _get_draft(id, user)
-    preparation = await _get_owned(id, user)
+    preparation = await _get_draft(id, user)
     data = _data_copy(preparation)
     if not data.get('sources'):
         raise _bad_request('В подготовке нет источников для сверки.')
@@ -374,6 +405,7 @@ async def review_chain_preparation_sources(
     def save_review(current: dict):
         current['source_review'] = review
         current['plan'] = None
+        current['system_prompt'] = ''
         return current
 
     updated = await _mutate_data(id, user.id, save_review)
@@ -443,6 +475,7 @@ async def delete_chain_preparation_source(
             if current_ids == source_ids:
                 current['source_review'] = review
                 current['plan'] = None
+                current['system_prompt'] = ''
             return current
 
         removed = await _mutate_data(id, user.id, save_review) or removed
@@ -459,20 +492,20 @@ async def chat_chain_preparation(
     """Устаревший текстовый обмен; интерфейс использует обычный чат Open WebUI."""
     preparation = await _get_draft(id, user)
     data = _data_copy(preparation)
+    await invalidate_discussion_confirmation(user, data.get('discussion_chat_id'))
     message = form_data.get('message') if isinstance(form_data, dict) else ''
     errors = validate_for_discussion(data)
     if errors:
         raise _bad_request(' '.join(errors))
     try:
-        messages = await send_preparation_message(
-            request, user, data, preparation.mode, str(message or '')
-        )
+        messages = await send_preparation_message(request, user, data, preparation.mode, str(message or ''))
     except ChainPreparationError as exc:
         raise _bad_request(str(exc)) from exc
 
     def save_messages(current: dict):
         current['messages'] = messages
         current['plan'] = None
+        current['system_prompt'] = ''
         return current
 
     updated = await _mutate_data(id, user.id, save_messages)
@@ -489,22 +522,38 @@ async def plan_chain_preparation(
 ):
     preparation = await _get_draft(id, user)
     data = _data_copy(preparation)
-    chat_id = data.get('discussion_chat_id')
-    if chat_id:
-        chat = await Chats.get_chat_by_id(str(chat_id))
-        if chat and chat.user_id == user.id:
-            sync_discussion_messages(data, chat)
+    discussion_chat = await _get_discussion_chat(preparation, data)
+    if discussion_chat:
+        sync_discussion_messages(data, discussion_chat)
     errors = validate_for_plan(data)
     if errors:
         raise _bad_request(' '.join(errors))
+    discussion_state = discussion_state_from_chat(discussion_chat)
+    if not discussion_state.get('confirmed'):
+        raise _bad_request('Сначала завершите обсуждение и подтвердите общее понимание плана.')
+    if discussion_state.get('pending_question') or discussion_state.get('generating'):
+        raise _bad_request('Дождитесь завершения текущего вопроса или ответа ассистента.')
+    revision = preparation_plan_revision(data, discussion_chat)
     try:
         plan = await build_plan(request, user, data, preparation.mode)
+        base_prompt = await get_base_system_prompt()
+        if not base_prompt:
+            raise ChainPreparationError('Не найден базовый системный промпт цепочки.')
+        section = await build_system_prompt_section(request, user, plan, data, preparation.mode)
+        system_prompt = base_prompt.rstrip() + '\n\n' + section.strip() + '\n\n' + build_sources_system_block(data)
     except ChainPreparationError as exc:
         raise _bad_request(str(exc)) from exc
 
-    def save_plan(current: dict):
+    async def save_plan(current: dict):
+        latest_chat = await _get_discussion_chat(preparation, current)
+        if latest_chat:
+            sync_discussion_messages(current, latest_chat)
+        if preparation_plan_revision(current, latest_chat) != revision:
+            raise _bad_request('Исходные данные или обсуждение изменились. Сформируйте план заново.')
         current['messages'] = data.get('messages') or []
         current['plan'] = plan
+        current['system_prompt'] = system_prompt
+        current['plan_revision'] = revision
         return current
 
     updated = await _mutate_data(id, user.id, save_plan)
@@ -519,39 +568,51 @@ async def approve_chain_preparation(
     request: Request,
     user=Depends(get_verified_user),
 ):
+    async with _lock_for(id):
+        return await _approve_chain_preparation(id, request, user)
+
+
+async def _approve_chain_preparation(id: str, request: Request, user):
     preparation = await _get_draft(id, user)
     data = _data_copy(preparation)
     plan = data.get('plan')
     errors = validate_for_approval(data, plan)
     if errors:
         raise _bad_request(' '.join(errors))
-    base_prompt = await get_base_system_prompt()
-    if not base_prompt:
-        raise _bad_request('Не найден базовый системный промпт цепочки.')
+
+    async def check_revision():
+        if not data.get('plan_revision'):
+            return  # Compatibility with drafts formed before revision tracking.
+        chat = await _get_discussion_chat(preparation, data)
+        sync_discussion_messages(data, chat)
+        state = discussion_state_from_chat(chat)
+        if (
+            not state.get('confirmed')
+            or state.get('pending_question')
+            or state.get('generating')
+            or preparation_plan_revision(data, chat) != data['plan_revision']
+        ):
+            raise _bad_request('Обсуждение изменилось. Завершите его и сформируйте план заново.')
+
+    await check_revision()
     try:
-        section = await build_system_prompt_section(
-            request, user, plan, data, preparation.mode
-        )
-        system_prompt = (
-            base_prompt.rstrip()
-            + '\n\n'
-            + section.strip()
-            + '\n\n'
-            + build_sources_system_block(data)
-        )
-        chat = await create_chain_chat_from_preparation(
-            user, preparation, data, system_prompt, plan
-        )
+        system_prompt = str(data.get('system_prompt') or '').strip()
+        if not system_prompt:
+            # Старые черновики, созданные до переноса формирования промпта в /plan.
+            base_prompt = await get_base_system_prompt()
+            if not base_prompt:
+                raise ChainPreparationError('Не найден базовый системный промпт цепочки.')
+            section = await build_system_prompt_section(request, user, plan, data, preparation.mode)
+            system_prompt = base_prompt.rstrip() + '\n\n' + section.strip() + '\n\n' + build_sources_system_block(data)
+        await check_revision()
+        chat = await create_chain_chat_from_preparation(user, preparation, data, system_prompt, plan)
     except ChainPreparationError as exc:
         raise _bad_request(str(exc)) from exc
 
-    async def save_approved(current: dict):
-        current['system_prompt'] = system_prompt
-        current['chat_id'] = chat.id
-        current['approved_at'] = int(time.time())
-        return current
-
-    updated = await _mutate_data(id, user.id, save_approved, status='approved')
+    data['system_prompt'] = system_prompt
+    data['chat_id'] = chat.id
+    data['approved_at'] = int(time.time())
+    updated = await ChainPreparations.update_data(id, user.id, data, status='approved')
     if not updated:
         raise _not_found()
     try:
