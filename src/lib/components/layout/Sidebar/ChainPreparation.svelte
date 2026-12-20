@@ -390,7 +390,7 @@
 	};
 	const formatNumber = (value: any, suffix = '') =>
 		value === null || value === undefined || value === '' ? '—' : `${value}${suffix}`;
-	const sourceReview = () => data?.source_review || null;
+	$: sourceReview = data?.source_review || null;
 </script>
 
 <div class="flex max-h-[88dvh] min-h-[26rem] flex-col text-gray-900 dark:text-gray-100">
@@ -716,11 +716,11 @@
 							</div>
 						{/if}
 
-						{#if sourceReview()}
+						{#if sourceReview}
 							<div class="mt-4 rounded-xl bg-gray-50 p-3 text-xs dark:bg-gray-800/50">
 								<div class="flex flex-wrap items-center justify-between gap-2">
 									<span class="font-medium">Сверка источников</span>
-									{#if sourceReview().error}
+									{#if sourceReview.error}
 										<button
 											type="button"
 											class="text-blue-600 hover:underline disabled:opacity-50 dark:text-blue-300"
@@ -731,31 +731,31 @@
 										</button>
 									{/if}
 								</div>
-								{#if sourceReview().error}
+								{#if sourceReview.error}
 									<p class="mt-1 text-red-600 dark:text-red-400">
-										Сверка не выполнена: {sourceReview().error}
+										Сверка не выполнена: {sourceReview.error}
 									</p>
 								{:else}
-									{#if sourceReview().summary}
+									{#if sourceReview.summary}
 										<p class="mt-1 leading-relaxed text-gray-600 dark:text-gray-300">
-											{sourceReview().summary}
+											{sourceReview.summary}
 										</p>
 									{/if}
-									{#if (sourceReview().contradictions || []).length}
+									{#if (sourceReview.contradictions || []).length}
 										<div class="mt-2 text-amber-700 dark:text-amber-300">
 											<div class="font-medium">Противоречия:</div>
 											<ul class="mt-1 space-y-1">
-												{#each sourceReview().contradictions as item}
+												{#each sourceReview.contradictions as item}
 													<li>• {typeof item === 'string' ? item : item.text}</li>
 												{/each}
 											</ul>
 										</div>
 									{/if}
-									{#if (sourceReview().gaps || []).length}
+									{#if (sourceReview.gaps || []).length}
 										<div class="mt-2 text-gray-500 dark:text-gray-400">
 											<div class="font-medium">Пробелы и замечания:</div>
 											<ul class="mt-1 space-y-1">
-												{#each sourceReview().gaps as item}
+												{#each sourceReview.gaps as item}
 													<li>• {item}</li>
 												{/each}
 											</ul>
