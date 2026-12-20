@@ -39,6 +39,7 @@
 	export let chatId = null;
 	export let terminalContext: TerminalContext | null = null;
 	export let chatUser = null;
+	export let hideSystemPrompt = false;
 
 	export let chatFiles = [];
 	export let params = {};
@@ -307,7 +308,7 @@
 								{:else if activeTab === 'files' && codeInterpreterEnabled}
 									<PyodideFileNav />
 								{:else}
-									<Controls embed={true} {models} bind:chatFiles bind:params {onParamChange} />
+									<Controls embed={true} {models} {hideSystemPrompt} bind:chatFiles bind:params {onParamChange} />
 								{/if}
 							</div>
 						</div>
@@ -409,7 +410,7 @@
 							{:else if activeTab === 'files' && codeInterpreterEnabled}
 								<PyodideFileNav overlay={dragged} />
 							{:else}
-								<Controls embed={true} {models} bind:chatFiles bind:params {onParamChange} />
+								<Controls embed={true} {models} {hideSystemPrompt} bind:chatFiles bind:params {onParamChange} />
 							{/if}
 						</div>
 					</div>

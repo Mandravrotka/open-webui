@@ -15,6 +15,7 @@
 	export let params: Record<string, any> = {};
 	export let onParamChange: (key: string, value: unknown) => void = () => {};
 	export let embed = false;
+	export let hideSystemPrompt = false;
 
 	// Persist collapsible section open/close state
 	const getOpen = (key: string, fallback = true): boolean => {
@@ -107,7 +108,7 @@
 				</Collapsible>
 			{/if}
 
-			{#if $user?.role === 'admin' || ($user?.permissions.chat?.system_prompt ?? true)}
+			{#if !hideSystemPrompt && ($user?.role === 'admin' || ($user?.permissions.chat?.system_prompt ?? true))}
 				<Collapsible
 					title={$i18n.t('System Prompt')}
 					bind:open={showSystemPrompt}

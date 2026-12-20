@@ -4288,10 +4288,13 @@
 			.filter((message) => message.files)
 			.flatMap((message) => message.files);
 
-		// Filter chatFiles to only include files that are in the chatMessageFiles
+		// Filter chatFiles to only include files that are in the chatMessageFiles.
+		// Preparation files are transferred into the chat before the first turn
+		// and stay attached as the shared source of the chain.
+		const keepPreparationFiles = Boolean(chat?.meta?.chain_preparation_id);
 		chatFiles = chatFiles.filter((item) => {
 			const fileExists = chatMessageFiles.some((messageFile) => messageFile.id === item.id);
-			return fileExists;
+			return keepPreparationFiles || fileExists;
 		});
 
 		let files = structuredClone(chatFiles);
@@ -5647,6 +5650,7 @@
 						bind:files
 						chatId={$chatId}
 						chatUser={chatOwner}
+						hideSystemPrompt={Boolean(chat?.meta?.chain_mode)}
 						modelId={selectedModelIds?.at(0) ?? null}
 						models={selectedModelIds.reduce((a, e, i, arr) => {
 							const model = $models.find((m) => m.id === e);
