@@ -995,8 +995,12 @@ async def ensure_discussion_chat(
         ):
             content = chat.chat or {}
             params = dict(content.get('params') or {})
-            if params.get('system') != prompt:
-                updated = await Chats.update_chat_params_by_id(chat.id, {'system': prompt})
+            custom_params = dict(params.get('custom_params') or {})
+            if params.get('system') != prompt or custom_params.get('reasoning') != {'enabled': False}:
+                custom_params['reasoning'] = {'enabled': False}
+                updated = await Chats.update_chat_params_by_id(
+                    chat.id, {'system': prompt, 'custom_params': custom_params}
+                )
                 if updated:
                     chat = updated
             return chat, prompt
@@ -1009,6 +1013,7 @@ async def ensure_discussion_chat(
             'system': prompt,
             'stream_response': True,
             'tool_approval_mode': 'full',
+            'custom_params': {'reasoning': {'enabled': False}},
         },
         'history': {'messages': {}, 'currentId': None},
         'messages': [],
