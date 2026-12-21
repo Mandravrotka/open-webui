@@ -597,7 +597,39 @@ def get_attached_knowledge(model: dict, metadata: dict) -> list[dict]:
             )
             seen.add(key)
 
+    if metadata.get('chain_preparation_chat') is True:
+        return filter_preparation_knowledge(knowledge)
     return knowledge
+
+
+def filter_preparation_knowledge(knowledge: list[dict]) -> list[dict]:
+    """Expose only the standards collection to the planning discussion."""
+    return [
+        item
+        for item in knowledge
+        if item.get('type') == 'collection' and str(item.get('name') or '').strip().casefold() == 'госты'
+    ]
+
+
+def scope_preparation_tool(tool, allowed_knowledge_ids: set[str], allowed_file_ids: set[str]):
+    async def scoped(*args, **kwargs):
+        file_id = kwargs.get('file_id')
+        knowledge_id = kwargs.get('knowledge_id')
+        knowledge_ids = kwargs.get('knowledge_ids')
+        if isinstance(knowledge_ids, str):
+            knowledge_ids = [knowledge_ids]
+        if knowledge_id and knowledge_id not in allowed_knowledge_ids:
+            return '{"error":"Planning discussion can search only the attached standards collection."}'
+        if knowledge_ids and any(item not in allowed_knowledge_ids for item in knowledge_ids):
+            return '{"error":"Planning discussion can search only the attached standards collection."}'
+        if kwargs.get('path'):
+            path = kwargs['path']
+            file_id = path.split('/')[4] if path.startswith('/api/v1/files/') and len(path.split('/')) == 6 else path
+        if file_id and file_id not in allowed_file_ids:
+            return '{"error":"Planning discussion can read only files from the attached standards collection."}'
+        return await tool(*args, **kwargs)
+
+    return scoped
 
 
 async def get_builtin_tools(
@@ -700,6 +732,7 @@ async def get_builtin_tools(
         builtin_functions.append(ask_user)
 
     metadata = extra_params.get('__metadata__') or {}
+    is_preparation_chat = metadata.get('chain_preparation_chat') is True
     chat_files = metadata.get('files') or extra_params.get('__files__') or []
     has_chat_files = any(
         isinstance(item, dict)
@@ -722,10 +755,15 @@ async def get_builtin_tools(
     # If model has attached knowledge (any type), only provide query_knowledge_files
     # Otherwise, provide all KB browsing tools
     model_knowledge = get_attached_knowledge(model, metadata)
+    if is_preparation_chat:
+        model_knowledge = filter_preparation_knowledge(model_knowledge)
     if is_builtin_tool_enabled('knowledge'):
         from open_webui.env import ENABLE_KB_EXEC
 
-        if ENABLE_KB_EXEC:
+        if is_preparation_chat and not model_knowledge:
+            # Fail closed: don't fall back to tools that browse every accessible KB.
+            pass
+        elif ENABLE_KB_EXEC and not is_preparation_chat:
             builtin_functions.append(kb_exec)
             builtin_functions.append(query_knowledge_files)
             builtin_functions.append(display_file)
@@ -768,6 +806,7 @@ async def get_builtin_tools(
     if (
         is_builtin_tool_enabled('subagents')
         and config.get('subagents.enable')
+        and not is_preparation_chat
         and getattr(request.state, 'internal', False) is not True
         and getattr(request.state, 'direct', False) is not True
         and not is_temporary_chat_id(metadata.get('chat_id'))
@@ -898,6 +937,21 @@ async def get_builtin_tools(
 
         builtin_functions = [func for func in builtin_functions if func.__name__ not in MUTATING_MEMORY_TOOLS]
 
+    preparation_knowledge_ids = set()
+    preparation_file_ids = set()
+    if is_preparation_chat:
+        from open_webui.models.knowledge import Knowledges
+
+        for item in model_knowledge:
+            preparation_knowledge_ids.add(item['id'])
+            preparation_file_ids.update(file.id for file in (await Knowledges.get_files_by_id(item['id']) or []))
+        allowed_names = {
+            'ask_user', 'get_current_timestamp', 'calculate_timestamp', 'list_knowledge',
+            'search_knowledge_files', 'grep_knowledge_files', 'query_knowledge_files',
+            'view_file', 'view_knowledge_file', 'display_file',
+        }
+        builtin_functions = [func for func in builtin_functions if func.__name__ in allowed_names]
+
     for func in builtin_functions:
         callable = await get_async_tool_function_and_apply_extra_params(
             func,
@@ -915,6 +969,8 @@ async def get_builtin_tools(
             get_builtin_function_introspection(func),
         )
 
+        if is_preparation_chat:
+            callable = scope_preparation_tool(callable, preparation_knowledge_ids, preparation_file_ids)
         spec = get_builtin_tool_spec(func)
         if func.__name__ == 'delegate_task' and not config.get('subagents.background_enabled'):
             parameters = spec.get('parameters', {})

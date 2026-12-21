@@ -552,6 +552,8 @@ async def ask_user(
     Use this when the next step depends on user intent, preference, or a tradeoff that cannot be inferred safely.
     Call ask_user on its own with at most 3 independent questions, then wait for the answers.
     Pass questions and options as native JSON arrays of objects, NEVER as JSON-encoded strings.
+    For an option requiring typed text, set input_placeholder to a non-empty prompt.
+    Selecting that option focuses a text field and waits for a non-empty answer; it does not submit the label.
     Example arguments:
     {"questions":[{"id":"scope","header":"Scope","question":"Use the proposed scope?","options":[{"label":"Yes","description":"Proceed with the proposed scope."},{"label":"No","description":"Discuss a different scope."}]}]}
 
@@ -594,12 +596,14 @@ async def ask_user(
                 if not label or not description:
                     raise ValueError('Each option requires a label and description.')
 
-                normalized_options.append(
-                    {
-                        'label': label,
-                        'description': description,
-                    }
-                )
+                normalized_option = {
+                    'label': label,
+                    'description': description,
+                }
+                input_placeholder = str(option.get('input_placeholder') or '').strip()[:160]
+                if input_placeholder:
+                    normalized_option['input_placeholder'] = input_placeholder
+                normalized_options.append(normalized_option)
 
             question_text = str(question.get('question') or '').strip()[:500]
             if not question_text:
@@ -611,7 +615,9 @@ async def ask_user(
                     'header': str(question.get('header') or '').strip()[:48] or f'Question {index + 1}',
                     'question': question_text,
                     'options': normalized_options,
-                    'allow_other': bool(question.get('allow_other', allow_other)),
+                    'allow_other': bool(question.get('allow_other', allow_other)) or any(
+                        option.get('input_placeholder') for option in normalized_options
+                    ),
                 }
             )
 

@@ -713,10 +713,7 @@ async def generate_chain_summary(
         'model': task_model_id,
         'messages': [{'role': 'user', 'content': prompt}],
         'stream': False,
-        # Free Nemotron otherwise spends the whole completion budget on hidden
-        # reasoning and can return no final text. OpenRouter accepts this flag;
-        # it is also harmless if a compatible provider ignores it.
-        'reasoning': {'enabled': False},
+        'reasoning': {'enabled': True},
         'metadata': {
             **(request.state.metadata if hasattr(request.state, 'metadata') else {}),
             'task': 'chain_context_compaction',
@@ -742,7 +739,7 @@ async def generate_chain_summary(
             }
         ],
         'stream': False,
-        'reasoning': {'enabled': False},
+        'reasoning': {'enabled': True},
         'metadata': {
             **(request.state.metadata if hasattr(request.state, 'metadata') else {}),
             'task': 'chain_context_compaction_retry',

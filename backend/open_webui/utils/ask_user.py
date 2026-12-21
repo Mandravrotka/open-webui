@@ -13,6 +13,7 @@ ASK_USER_NAME = 'ask_user'
 class AskUserOption(TypedDict):
     label: str
     description: str
+    input_placeholder: NotRequired[str]
 
 
 class AskUserQuestion(TypedDict):
@@ -75,7 +76,11 @@ def normalize_ask_user_request(arguments: dict) -> dict:
             description = str(option.get('description') or '').strip()[:240]
             if not label or not description:
                 raise ValueError('Each option requires a label and description.')
-            normalized_options.append({'label': label, 'description': description})
+            normalized_option = {'label': label, 'description': description}
+            placeholder = str(option.get('input_placeholder') or '').strip()[:160]
+            if placeholder:
+                normalized_option['input_placeholder'] = placeholder
+            normalized_options.append(normalized_option)
 
         question_text = str(question.get('question') or '').strip()[:500]
         if not question_text:
@@ -87,7 +92,9 @@ def normalize_ask_user_request(arguments: dict) -> dict:
                 'header': str(question.get('header') or '').strip()[:48] or f'Question {index + 1}',
                 'question': question_text,
                 'options': normalized_options,
-                'allow_other': bool(question.get('allow_other', allow_other)),
+                'allow_other': bool(question.get('allow_other', allow_other)) or any(
+                    option.get('input_placeholder') for option in normalized_options
+                ),
             }
         )
 

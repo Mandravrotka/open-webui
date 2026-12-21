@@ -472,8 +472,7 @@ async def _run_model(
         'model': CHAIN_PREPARATION_MODEL,
         'messages': messages,
         'stream': False,
-        # OpenRouter: без этого Nemotron тратит весь лимит на скрытое рассуждение.
-        'reasoning': {'enabled': False},
+        'reasoning': {'enabled': True},
         'metadata': {
             **(getattr(request.state, 'metadata', {}) or {}),
             'task': task,
@@ -922,15 +921,16 @@ def build_discussion_system_prompt(data: dict[str, Any], mode: str) -> str:
         'в этом ходе. Если на текущей границе больше трёх вопросов, сначала спроси самые важные; остальные перенеси '
         'на следующий раунд. Аргументы ask_user — JSON-объект; questions и options передавай массивами '
         'объектов, не строками с JSON. У каждого вопроса нужны id, header, question и 2–3 options, '
-        'у каждого варианта — label и description. Пользователь также может ответить свободным текстом.\n'
-        'Поиск фактов — твоя работа, а не пользователя. Ищи сведения в базе знаний через '
-        'query_knowledge_files, grep_knowledge_files, list_knowledge и view_knowledge_file; не спрашивай '
-        'о том, что можешь проверить сам. Если для факта нужна отдельная проверка файлов или инструментов, '
-        'запусти узкую задачу через delegate_task в новом контексте с background=true. Не жди её завершения: '
-        'зависящие от результата вопросы отложи, а независимую часть текущей границы спроси сейчас. '
-        'Если нужно и делегировать поиск, и задать вопросы, сначала отдельным вызовом запусти поиск, '
-        'не ожидая результата; затем отдельным ходом вызови ask_user. Решения остаются за пользователем: '
-        'выноси их на ask_user и жди ответа.\n'
+        'у каждого варианта — label и description. Для варианта «Указать текстом» обязательно передай '
+        'input_placeholder с подсказкой: карточка откроет поле и дождётся текста. Обычный вариант без '
+        'input_placeholder сразу считается готовым ответом. Пользователь также может ответить свободным текстом.\n'
+        'Это этап планирования будущей работы, а не выполнение исследования. Не ищи предприятия, '
+        'поставщиков, цены, наличие компетенций или материалов в базе предприятий и не запускай делегированные '
+        'проверки. Не выполняй заранее полный поиск по составу изделия. Поиск по базе ГОСТов разрешён только '
+        'для точечной проверки конкретного утверждения пользователя, названного класса материала или указанного '
+        'стандарта; используй релевантные выдержки и затем спроси пользователя через ask_user. Если проверка '
+        'не нужна для текущего решения, отложи её в план. Сначала выясняй цель, границы и решения, которые '
+        'определяют следующие шаги.\n'
         '- Не переспрашивай то, что уже есть в форме или разборе источников. Не угадывай материал по '
         'названию или по одному слову «пластик»: если пользователь назвал класс материала и известна '
         'плотность из CAD, найди в базе подходящие марки/стандарты и предложи подтвердить конкретный '
@@ -938,7 +938,8 @@ def build_discussion_system_prompt(data: dict[str, Any], mode: str) -> str:
         '- Данные пользователя дополняют файлы: если пользователь называет материал или свойство, '
         'которого нет в CAD, и это не противоречит файлу, это закрытие пробела, а не противоречие. '
         'Противоречие фиксируй только при взаимоисключающих сведениях.\n'
-        '- Не выдумывай факты, цены, ГОСТы и предприятия. Если данных нет, предложи согласовать '
+        '- Не выдумывай факты, цены, ГОСТы и предприятия. Если нормативное утверждение требует проверки, '
+        'проверь его только в базе ГОСТов; если данных нет, предложи согласовать '
         'пробел и зафиксировать решение.\n'
         '- Начальная глубина раскрытия — один уровень состава. Для каждого элемента обсуди варианты '
         'закупки, производства или сравнения обоих вариантов. Если вопрос о том, покупать элемент или '
@@ -996,8 +997,8 @@ async def ensure_discussion_chat(
             content = chat.chat or {}
             params = dict(content.get('params') or {})
             custom_params = dict(params.get('custom_params') or {})
-            if params.get('system') != prompt or custom_params.get('reasoning') != {'enabled': False}:
-                custom_params['reasoning'] = {'enabled': False}
+            if params.get('system') != prompt or custom_params.get('reasoning') != {'enabled': True}:
+                custom_params['reasoning'] = {'enabled': True}
                 updated = await Chats.update_chat_params_by_id(
                     chat.id, {'system': prompt, 'custom_params': custom_params}
                 )
@@ -1013,7 +1014,7 @@ async def ensure_discussion_chat(
             'system': prompt,
             'stream_response': True,
             'tool_approval_mode': 'full',
-            'custom_params': {'reasoning': {'enabled': False}},
+            'custom_params': {'reasoning': {'enabled': True}},
         },
         'history': {'messages': {}, 'currentId': None},
         'messages': [],
@@ -1332,7 +1333,7 @@ async def create_chain_chat_from_preparation(
     chat_payload = {
         'title': title,
         'models': [CHAIN_PREPARATION_MODEL],
-        'params': {'system': system_prompt},
+        'params': {'system': system_prompt, 'custom_params': {'reasoning': {'enabled': True}}},
         'history': {'messages': {}, 'currentId': None},
         'messages': [],
         'tags': [],

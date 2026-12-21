@@ -2105,6 +2105,11 @@ async def process_chat_payload(request, form_data, user, metadata, model):
     pending_assistant_message = None
     chat = await Chats.get_chat_by_id(chat_id) if is_saved_chat_id(chat_id) else None
     metadata['chain_chat'] = bool(chat and is_chain_chat(chat.meta or {}))
+    metadata['chain_preparation_chat'] = bool(
+        chat and (chat.meta or {}).get('internal') is True and (chat.meta or {}).get('type') == 'chain_preparation'
+    )
+    if metadata['chain_chat'] or metadata['chain_preparation_chat']:
+        form_data['reasoning'] = {'enabled': True}
     is_note_chat = bool(chat and (chat.meta or {}).get('internal') is True and (chat.meta or {}).get('type') == 'note')
     use_builtin_tools = is_note_chat or (
         bool(metadata.get('session_id'))

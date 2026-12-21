@@ -1,18 +1,14 @@
 <script lang="ts">
-	import { createEventDispatcher, getContext } from 'svelte';
+	import { createEventDispatcher, getContext, tick } from 'svelte';
 	import { onDestroy } from 'svelte';
 	import type { Writable } from 'svelte/store';
 	import type { i18n as i18nType } from 'i18next';
 	import { settings } from '$lib/stores';
 	import Tooltip from '$lib/components/common/Tooltip.svelte';
+	import { optionSelection, type AskUserDraftAnswer, type AskUserOption } from './askUserCard';
 
 	const i18n: Writable<i18nType> = getContext('i18n');
 	const dispatch = createEventDispatcher();
-
-	type AskUserOption = {
-		label: string;
-		description: string;
-	};
 
 	type AskUserQuestion = {
 		id: string;
@@ -22,17 +18,7 @@
 		allow_other?: boolean;
 	};
 
-	type DraftAnswer =
-		| {
-				type: 'option';
-				option_index: number;
-				label: string;
-				description: string;
-		  }
-		| {
-				type: 'other';
-				text: string;
-		  };
+	type DraftAnswer = AskUserDraftAnswer;
 
 	export let show = false;
 	export let questions: AskUserQuestion[] = [];
@@ -43,6 +29,7 @@
 	let questionIndex = 0;
 	let wasOpen = false;
 	let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+	let otherAnswerInput: HTMLInputElement;
 
 	const clearAutoCancel = () => {
 		if (timeoutHandle) {
@@ -77,9 +64,17 @@
 	onDestroy(clearAutoCancel);
 
 	const questionAllowsOther = (question: AskUserQuestion) => question.allow_other ?? allowOther;
+	const chatDirection = (): 'auto' | 'ltr' | 'rtl' => {
+		const direction = ($settings?.chatDirection ?? 'auto').toLowerCase();
+		return direction === 'ltr' || direction === 'rtl' ? direction : 'auto';
+	};
 
 	$: question = questions[questionIndex];
 	$: selectedAnswer = question ? answers[question.id] : undefined;
+	$: selectedTextPlaceholder =
+		question && selectedAnswer?.type === 'other' && selectedAnswer.option_index !== undefined
+			? question.options[selectedAnswer.option_index]?.input_placeholder
+			: undefined;
 
 	const hasAnswers = (selected = answers) =>
 		questions.length > 0 &&
@@ -123,18 +118,19 @@
 		}
 	};
 
-	const selectOption = (question: AskUserQuestion, option: AskUserOption, index: number) => {
+	const selectOption = async (question: AskUserQuestion, option: AskUserOption, index: number) => {
+		const selection = optionSelection(option, index);
 		const selected: Record<string, DraftAnswer> = {
 			...answers,
-			[question.id]: {
-				type: 'option',
-				option_index: index,
-				label: option.label,
-				description: option.description
-			}
+			[question.id]: selection.answer
 		};
 		answers = selected;
-		advance(selected);
+		if (selection.focusTextInput) {
+			await tick();
+			otherAnswerInput?.focus();
+		} else if (selection.advance) {
+			advance(selected);
+		}
 	};
 
 	const selectOther = (question: AskUserQuestion) => {
@@ -143,7 +139,10 @@
 			...answers,
 			[question.id]: {
 				type: 'other',
-				text: existing?.type === 'other' ? existing.text : ''
+				text: existing?.type === 'other' ? existing.text : '',
+				...(existing?.type === 'other' && existing.option_index !== undefined
+					? { option_index: existing.option_index }
+					: {})
 			}
 		};
 	};
@@ -153,14 +152,19 @@
 			...answers,
 			[question.id]: {
 				type: 'other',
-				text
+				text,
+				...(answers[question.id]?.type === 'other' && answers[question.id].option_index !== undefined
+					? { option_index: answers[question.id].option_index }
+					: {})
 			}
 		};
 	};
 
 	const isSelectedOption = (question: AskUserQuestion, index: number) => {
 		const answer = answers[question.id];
-		return answer?.type === 'option' && answer.option_index === index;
+		return (
+			(answer?.type === 'option' || answer?.type === 'other') && answer.option_index === index
+		);
 	};
 
 	const isSelectedOther = (question: AskUserQuestion) => answers[question.id]?.type === 'other';
@@ -173,7 +177,7 @@
 
 {#if show}
 	<section
-		dir={$settings?.chatDirection ?? 'auto'}
+		dir={chatDirection()}
 		class="my-1 rounded-2xl bg-gray-50/70 px-3.5 py-3 dark:bg-white/[0.035]"
 	>
 		<div class="space-y-2">
@@ -235,7 +239,7 @@
 								{/each}
 							</div>
 
-							{#if questionAllowsOther(question)}
+							{#if questionAllowsOther(question) || selectedTextPlaceholder}
 								<div class="flex min-w-0 items-baseline gap-2 rounded-lg py-1.5">
 									<div
 										class="shrink-0 text-xs {isSelectedOther(question)
@@ -245,9 +249,11 @@
 										{$i18n.t('Other')}
 									</div>
 									<input
-										dir={$settings?.chatDirection ?? 'auto'}
+										bind:this={otherAnswerInput}
+										aria-label={selectedTextPlaceholder || $i18n.t('Other')}
+										dir={chatDirection()}
 										class="min-w-0 flex-1 bg-transparent text-xs text-gray-800 outline-hidden placeholder:text-gray-400 dark:text-gray-100 dark:placeholder:text-gray-500"
-										placeholder={$i18n.t('Type your answer')}
+										placeholder={selectedTextPlaceholder || $i18n.t('Type your answer')}
 										value={otherText(question)}
 										on:focus={() => selectOther(question)}
 										on:input={(event) =>
