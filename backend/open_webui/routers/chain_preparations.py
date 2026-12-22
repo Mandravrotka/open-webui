@@ -42,6 +42,8 @@ from open_webui.utils.chain_preparation import (
     get_accessible_file,
     get_base_system_prompt,
     invalidate_discussion_confirmation,
+    is_preparation_analysis_current,
+    preparation_analysis_revision,
     preparation_plan_revision,
     remove_source,
     review_sources,
@@ -50,6 +52,7 @@ from open_webui.utils.chain_preparation import (
     sync_discussion_messages,
     update_source_confirmation,
     validate_for_approval,
+    validate_for_analysis,
     validate_for_discussion,
     validate_for_plan,
 )
@@ -103,14 +106,14 @@ async def _mutate_data(id: str, user_id: str, mutator, *, status: str | None = N
         if status is None and preparation.status != 'draft':
             raise _bad_request('Подготовка уже завершена и преобразована в чат.')
         data = copy.deepcopy(preparation.data or {})
-        input_keys = ('form', 'sources', 'source_review')
-        before_inputs = copy.deepcopy({key: data.get(key) for key in input_keys})
+        before_revision = preparation_analysis_revision(data)
+        before_review = copy.deepcopy(data.get('source_review'))
         result = mutator(data)
         if asyncio.iscoroutine(result):
             result = await result
         if isinstance(result, dict):
             data = result
-        if before_inputs != {key: data.get(key) for key in input_keys}:
+        if before_revision != preparation_analysis_revision(data) or before_review != data.get('source_review'):
             await invalidate_discussion_confirmation(SimpleNamespace(id=user_id), data.get('discussion_chat_id'))
             data['plan'] = None
             data['system_prompt'] = ''
@@ -150,6 +153,7 @@ async def _with_discussion_state(preparation: ChainPreparationModel | None):
     if preparation is None:
         return None
     data = copy.deepcopy(preparation.data or {})
+    data['analysis_current'] = is_preparation_analysis_current(data)
     chat = await _get_discussion_chat(preparation, data)
     data['discussion_state'] = discussion_state_from_chat(chat)
     if data.get('plan_revision'):
@@ -294,7 +298,6 @@ async def start_chain_preparation_discussion(
 @router.post('/{id}/sources', response_model=ChainPreparationModel)
 async def add_chain_preparation_sources(
     id: str,
-    request: Request,
     form_data: dict,
     user=Depends(get_verified_user),
 ):
@@ -360,30 +363,6 @@ async def add_chain_preparation_sources(
     latest = await ChainPreparations.get_by_id_and_user(id, user.id)
     if not latest:
         raise _not_found()
-    data = _data_copy(latest)
-    if data.get('sources'):
-        source_ids = {str(item.get('id')) for item in data.get('sources') or []}
-        try:
-            review = await review_sources(request, user, data, latest.mode)
-        except Exception as exc:  # noqa: BLE001
-            log.warning('Chain preparation source review failed: %s', exc)
-            review = {
-                'summary': 'Сверка источников не выполнена.',
-                'contradictions': [],
-                'gaps': [],
-                'checks': [],
-                'error': str(exc),
-            }
-
-        def save_review(current: dict):
-            current_ids = {str(item.get('id')) for item in current.get('sources') or []}
-            if current_ids == source_ids:
-                current['source_review'] = review
-                current['plan'] = None
-                current['system_prompt'] = ''
-            return current
-
-        latest = await _mutate_data(id, user.id, save_review) or latest
     return await _with_discussion_state(latest)
 
 
@@ -395,14 +374,19 @@ async def review_chain_preparation_sources(
 ):
     preparation = await _get_draft(id, user)
     data = _data_copy(preparation)
-    if not data.get('sources'):
-        raise _bad_request('В подготовке нет источников для сверки.')
+    analysis_errors = validate_for_analysis(data)
+    if analysis_errors:
+        raise _bad_request(' '.join(analysis_errors))
     try:
         review = await review_sources(request, user, data, preparation.mode)
     except ChainPreparationError as exc:
         raise _bad_request(str(exc)) from exc
 
     def save_review(current: dict):
+        if preparation_analysis_revision(current) != review.get('input_revision'):
+            raise _bad_request(
+                'Исходные данные изменились во время анализа. Запустите анализ ещё раз для актуальной версии.'
+            )
         current['source_review'] = review
         current['plan'] = None
         current['system_prompt'] = ''
@@ -441,7 +425,6 @@ async def update_chain_preparation_source(
 async def delete_chain_preparation_source(
     id: str,
     file_id: str,
-    request: Request,
     user=Depends(get_verified_user),
 ):
     await _get_draft(id, user)
@@ -455,30 +438,6 @@ async def delete_chain_preparation_source(
         raise _bad_request(str(exc)) from exc
     if not removed:
         raise _not_found()
-    data = _data_copy(removed)
-    if data.get('sources'):
-        source_ids = {str(item.get('id')) for item in data.get('sources') or []}
-        try:
-            review = await review_sources(request, user, data, removed.mode)
-        except Exception as exc:  # noqa: BLE001
-            log.warning('Chain preparation source review failed after removal: %s', exc)
-            review = {
-                'summary': 'Сверка источников не выполнена.',
-                'contradictions': [],
-                'gaps': [],
-                'checks': [],
-                'error': str(exc),
-            }
-
-        def save_review(current: dict):
-            current_ids = {str(item.get('id')) for item in current.get('sources') or []}
-            if current_ids == source_ids:
-                current['source_review'] = review
-                current['plan'] = None
-                current['system_prompt'] = ''
-            return current
-
-        removed = await _mutate_data(id, user.id, save_review) or removed
     return await _with_discussion_state(removed)
 
 

@@ -401,8 +401,11 @@ def _source_review_context(sources: list[dict[str, Any]]) -> str:
         block = [
             f'### {source.get("name")} (id={source.get("id")}, kind={source.get("kind")})',
             f'Статус: {source.get("status")}',
+            f'Разбор подтверждён пользователем: {"да" if source.get("confirmed") else "нет"}',
             f'Кратко: {source.get("summary")}',
         ]
+        if str(source.get('user_note') or '').strip():
+            block.append(f'Уточнение пользователя к этому источнику: {str(source["user_note"]).strip()}')
         findings = source.get('findings') or []
         if findings:
             block.append('Находки:')
@@ -417,6 +420,26 @@ def _source_review_context(sources: list[dict[str, Any]]) -> str:
             block.append(str(details.get('extracted_text')))
         blocks.append('\n'.join(block))
     return '\n\n'.join(blocks)
+
+
+def preparation_analysis_revision(data: dict[str, Any]) -> str:
+    """Fingerprint every user-visible input that the technical analysis consumes."""
+    sources = []
+    for source in data.get('sources') or []:
+        if isinstance(source, dict):
+            sources.append({key: value for key, value in source.items() if key != 'progress'})
+    snapshot = {'form': normalize_form_for_storage(data.get('form')), 'sources': sources}
+    serialized = json.dumps(snapshot, sort_keys=True, ensure_ascii=False, separators=(',', ':'), default=str)
+    return hashlib.sha256(serialized.encode('utf-8')).hexdigest()
+
+
+def is_preparation_analysis_current(data: dict[str, Any]) -> bool:
+    review = data.get('source_review')
+    return bool(
+        isinstance(review, dict)
+        and not review.get('error')
+        and review.get('input_revision') == preparation_analysis_revision(data)
+    )
 
 
 def _extract_json(text: str) -> dict[str, Any] | None:
@@ -531,8 +554,8 @@ def _form_context(form: dict[str, Any], mode: str) -> str:
 
 def _review_context(source_review: dict[str, Any] | None) -> str:
     if not source_review:
-        return 'Сверка источников ещё не выполнена.'
-    parts = [f'Итог сверки: {source_review.get("summary") or ""}']
+        return 'Анализ технологической документации ещё не выполнен.'
+    parts = [f'Итог анализа: {source_review.get("summary") or ""}']
     contradictions = source_review.get('contradictions') or []
     if contradictions:
         parts.append('Противоречия:')
@@ -555,7 +578,7 @@ def _preparation_context(data: dict[str, Any], mode: str, include_messages: bool
     sections = [
         '### Форма пользователя',
         _form_context(data.get('form') or {}, mode),
-        '### Проверка источников',
+        '### Анализ технологической документации',
         _review_context(data.get('source_review')),
     ]
     sources = data.get('sources') or []
@@ -579,17 +602,23 @@ async def review_sources(
     mode: str,
 ) -> dict[str, Any]:
     sources = data.get('sources') or []
-    if not sources:
-        return {'summary': 'Источников нет.', 'contradictions': [], 'gaps': [], 'checks': []}
     prompt = (
-        'Ты проверяешь исходные данные для кооперационной цепочки. '
+        'Ты анализируешь технологическую документацию и введённые пользователем исходные данные для кооперационной цепочки. '
+        'Анализируй и файлы, и описание из формы, и уточнения пользователя к отдельным файлам. '
+        'Файлов может не быть: тогда анализируй форму и отмечай, чего для решения не хватает. '
         'Не пересказывай всё, ищи только явные противоречия, ошибки и недостающие сведения.\n'
         'ВАЖНО о дополнениях пользователя: описание пользователя, уточнения к разбору и его ответы '
         'дополняют источники. Если пользователь называет свойство или материал, которого нет в CAD-файле, '
-        'и это не противоречит данным файла (например, в файле указана только плотность 1,02 г/см³, '
-        'а пользователь пишет «изделие состоит из пластика»), это ЗАКРЫТИЕ ПРОБЕЛА, а НЕ противоречие. '
-        'Не включай такие дополнения в contradictions. Противоречие — только взаимоисключающие сведения '
-        '(например, пользователь указал сталь, а плотность в файле соответствует полимеру).\n'
+        'и это не противоречит явно названному типу или марке материала в файле, это ЗАКРЫТИЕ ПРОБЕЛА, '
+        'а НЕ противоречие. Плотность из CAD — отдельное измеренное значение, она сама по себе не назначает материал '
+        'и не отменяет намерение пользователя. Если плотность кажется несовместимой с пользовательским материалом, '
+        'укажи оба факта и степень неопределённости; не объявляй противоречие без достаточного основания и не проси '
+        'пользователя повторно подтвердить уже явно названный материал.\n'
+        'Критерий, бюджет, срок и описание, заполненные в форме, — уже введённые данные, а не пробелы. '
+        '«Без ограничения» — явное решение. Уточнение к файлу — тоже намерение пользователя и должно попасть в анализ. '
+        'Не формулируй пробел «пользователь не указал X», если X есть в форме, сообщении или заметке к источнику.\n'
+        'Для каждого файла явно укажи в checks, подтверждён ли пользователем его разбор. Неподтверждённый разбор — '
+        'это не ошибка извлечения, а требующее внимания действие пользователя; не утверждай, что сведения проверены.\n'
         'Верни строго JSON без markdown и пояснений:\n'
         '{"summary": "краткий итог", "contradictions": [{"text": "...", "sources": ["..."]}], '
         '"gaps": ["..."], "checks": ["..."]}\n'
@@ -597,7 +626,7 @@ async def review_sources(
         'сохраняй только технические обозначения и имена из источников. '
         'Не добавляй служебных фраз о конфиденциальности.\n\n'
         + _preparation_context(
-            {**data, 'messages': []},
+            {**data, 'source_review': None, 'messages': []},
             mode,
             include_messages=False,
         )
@@ -625,7 +654,7 @@ async def review_sources(
         )
         parsed = _extract_json(retry)
     if parsed is None:
-        raise ChainPreparationError('Сверка источников вернула ответ не в формате JSON.')
+        raise ChainPreparationError('Анализ технологической документации вернул ответ не в формате JSON.')
     contradictions = parsed.get('contradictions') if isinstance(parsed.get('contradictions'), list) else []
     gaps = parsed.get('gaps') if isinstance(parsed.get('gaps'), list) else []
     checks = parsed.get('checks') if isinstance(parsed.get('checks'), list) else []
@@ -634,6 +663,7 @@ async def review_sources(
         'contradictions': contradictions,
         'gaps': [str(item) for item in gaps],
         'checks': [str(item) for item in checks],
+        'input_revision': preparation_analysis_revision(data),
     }
 
 
@@ -931,13 +961,19 @@ def build_discussion_system_prompt(data: dict[str, Any], mode: str) -> str:
         'стандарта; используй релевантные выдержки и затем спроси пользователя через ask_user. Если проверка '
         'не нужна для текущего решения, отложи её в план. Сначала выясняй цель, границы и решения, которые '
         'определяют следующие шаги.\n'
-        '- Не переспрашивай то, что уже есть в форме или разборе источников. Не угадывай материал по '
-        'названию или по одному слову «пластик»: если пользователь назвал класс материала и известна '
-        'плотность из CAD, найди в базе подходящие марки/стандарты и предложи подтвердить конкретный '
-        'вариант. Плотность из файла — факт о плотности, но не назначенный материал.\n'
+        '- Не переспрашивай и не проси подтверждать то, что уже явно записано в форме, заметке к источнику '
+        'или ответе пользователя. Критерий, заданные ограничения, количество и материал считаются решёнными, '
+        'если поле заполнено и соответствующий флаг «обсудить подробнее» выключен. Значение «без ограничения» '
+        'тоже решено. Спрашивай их только при включённом флаге обсуждения или если пользователь сам изменил решение.\n'
+        '- Описание пользователя и заметки к файлам — намерения пользователя. Учитывай все такие указания; '
+        'заметка, относящаяся к конкретному файлу, уточняет его. Не превращай плотность из CAD в назначенный материал '
+        'и не используй её, чтобы отменить явное указание пользователя. Если есть значимое расхождение, объясни '
+        'что именно сообщают файл и пользователь, проверь только то, что можно проверить, и задай вопрос лишь '
+        'если остаётся новое решение, которое нельзя принять без пользователя. Не спрашивай повторно «подтверждаете '
+        'материал?» после того, как пользователь назвал его свободным текстом; отрази принятое намерение в сводке.\n'
         '- Данные пользователя дополняют файлы: если пользователь называет материал или свойство, '
-        'которого нет в CAD, и это не противоречит файлу, это закрытие пробела, а не противоречие. '
-        'Противоречие фиксируй только при взаимоисключающих сведениях.\n'
+        'которого нет в CAD, это закрытие пробела, а не повод запросить то же значение ещё раз. '
+        'Противоречие фиксируй только при взаимоисключающих сведениях, а не по одному несовпадению плотности.\n'
         '- Не выдумывай факты, цены, ГОСТы и предприятия. Если нормативное утверждение требует проверки, '
         'проверь его только в базе ГОСТов; если данных нет, предложи согласовать '
         'пробел и зафиксировать решение.\n'
@@ -967,7 +1003,7 @@ def build_discussion_system_prompt(data: dict[str, Any], mode: str) -> str:
         'generate_chain_diagram и не добавляй служебных пометок.\n\n'
         '### Форма пользователя\n'
         + _form_context(data.get('form') or {}, mode)
-        + '\n\n### Сверка источников\n'
+        + '\n\n### Анализ технологической документации\n'
         + _review_context(data.get('source_review'))
         + '\n\n### Разбор источников (уже выполнен, не запускай повторный анализ)\n'
         + source_blocks
@@ -1259,7 +1295,7 @@ async def build_system_prompt_section(
 def build_sources_system_block(data: dict[str, Any]) -> str:
     """Детерминированная выжимка разбора источников для системного промпта чата."""
     sources = data.get('sources') or []
-    parts = ['## Результаты предварительной проверки источников']
+    parts = ['## Анализ технологической документации']
     if not sources:
         parts.append('Файлы не прикладывались; исходные данные — описание пользователя из плана.')
     else:
@@ -1284,7 +1320,7 @@ def build_sources_system_block(data: dict[str, Any]) -> str:
                 lines.append('Фрагмент извлечённого текста:')
                 lines.append(str(details.get('preview')))
             parts.append('\n'.join(lines))
-    parts.append('### Сверка источников')
+    parts.append('### Сводка анализа')
     parts.append(_review_context(data.get('source_review')))
     parts.append(
         'Исходные файлы уже разобраны на подготовке. Не запускай повторный анализ этих '
@@ -1362,12 +1398,19 @@ async def create_chain_chat_from_preparation(
     return chat
 
 
-def validate_for_discussion(data: dict[str, Any]) -> list[str]:
+def validate_for_analysis(data: dict[str, Any]) -> list[str]:
     form = normalize_form(data.get('form'))
     errors = validate_form_with_sources(form, data.get('sources') or [])
     for source in data.get('sources') or []:
         if source.get('status') == 'pending':
             errors.append(f'Файл «{source.get("name")}» ещё обрабатывается.')
+    return errors
+
+
+def validate_for_discussion(data: dict[str, Any]) -> list[str]:
+    errors = validate_for_analysis(data)
+    if not is_preparation_analysis_current(data):
+        errors.append('Запустите анализ технологической документации для текущих данных.')
     return errors
 
 
@@ -1379,7 +1422,7 @@ def validate_for_plan(data: dict[str, Any]) -> list[str]:
     if data.get('sources'):
         review = data.get('source_review')
         if not review or review.get('error'):
-            errors.append('Сверка источников не выполнена.')
+            errors.append('Анализ технологической документации не выполнен.')
     return errors
 
 

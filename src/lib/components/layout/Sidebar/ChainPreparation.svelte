@@ -15,6 +15,10 @@
 		updateChainPreparationSource
 	} from '$lib/apis/chain/preparations';
 	import type { ChainMode } from '$lib/chain/modes';
+	import {
+		isPreparationAnalysisCurrent,
+		preparationAnalysisWarnings
+	} from '$lib/chain/preparationAnalysis';
 
 	import Chat from '$lib/components/chat/Chat.svelte';
 	import Spinner from '$lib/components/common/Spinner.svelte';
@@ -41,7 +45,7 @@
 	};
 
 	const INITIAL_DISCUSSION_PROMPT =
-		'Начни обсуждение плана: изучи форму, разбор источников и сверку, затем задай первые 1–3 вопроса через ask_user. Не пересказывай контекст и не пиши итоговый план.';
+		'Начни обсуждение плана: изучи форму и актуальный анализ технологической документации, затем задай только необходимые первые 1–3 вопроса через ask_user. Не переспрашивай явно указанные пользователем решения. Не пересказывай контекст и не пиши итоговый план.';
 
 	let preparation: any = null;
 	let data: any = null;
@@ -53,12 +57,14 @@
 	let savingPromise: Promise<boolean> | null = null;
 	let uploadBusy = false;
 	let reviewBusy = false;
+	let analysisBusy = false;
 	let sourceBusy: Record<string, boolean> = {};
 	let pendingConfirm: Record<string, boolean> = {};
 	let planBusy = false;
 	let approveBusy = false;
 	let discussionBusy = false;
 	let showErrors = false;
+	let showAnalysisWarning = false;
 
 	let fileInput: HTMLInputElement;
 	let saveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -71,6 +77,7 @@
 	let showCadJson = false;
 	let discussionChatId = '';
 	let discussionNeedsStart = false;
+	let sourceUpdatePromises: Record<string, Promise<any>> = {};
 
 	type PrepOptions = { keepForm?: boolean; keepStage?: boolean };
 
@@ -99,13 +106,33 @@
 		};
 	};
 
+	const comparableForm = (raw: any) => {
+		const value = normalizeLocalForm(raw);
+		const numericValue = (field: 'budget_rub' | 'deadline_days') => {
+			const current = value[field];
+			if (current === null || current === undefined || current === '') return null;
+			const parsed = Number(current);
+			return Number.isFinite(parsed) ? parsed : null;
+		};
+		return {
+			...value,
+			budget_rub: numericValue('budget_rub'),
+			deadline_days: numericValue('deadline_days')
+		};
+	};
+
 	const applyPreparation = (res: any, options: PrepOptions = {}) => {
 		if (!res) return;
 		initializing = true;
 		preparation = res;
 		data = res.data || {};
 		if (!options.keepForm) form = normalizeLocalForm(data.form);
-		if (!options.keepStage && data.discussion_chat_id && data.discussion_state?.has_messages) {
+		if (
+			!options.keepStage &&
+			data.analysis_current &&
+			data.discussion_chat_id &&
+			data.discussion_state?.has_messages
+		) {
 			stage = 'discussion';
 		}
 		tick().then(() => {
@@ -118,6 +145,10 @@
 		if (!res) return;
 		preparation = res;
 		data = res.data || {};
+		if (!data.analysis_current && stage === 'discussion') {
+			stage = 'form';
+			stopDiscussionPolling();
+		}
 	};
 
 	const loadPreparation = async () => {
@@ -126,7 +157,7 @@
 			const res = await getChainPreparation(localStorage.token, preparationId);
 			if (!res) throw new Error('Подготовка не найдена');
 			applyPreparation(res);
-			if (res.data?.discussion_chat_id) {
+			if (res.data?.discussion_chat_id && res.data?.analysis_current) {
 				stage = 'discussion';
 				await ensureDiscussionChat();
 			}
@@ -196,6 +227,17 @@
 	$: unconfirmedSources = sources.filter((source: any) => !source.confirmed).length;
 	$: reviewError = Boolean(data?.source_review?.error);
 	$: sourceReview = data?.source_review || null;
+	$: analysisWarnings = preparationAnalysisWarnings(data);
+	$: formChanged = Boolean(
+		form &&
+		data?.form &&
+		JSON.stringify(comparableForm(form)) !== JSON.stringify(comparableForm(data.form))
+	);
+	$: sourceUpdateBusy = Object.values(sourceBusy).some(Boolean);
+	$: analysisCurrent = isPreparationAnalysisCurrent(
+		data,
+		formChanged || sourceUpdateBusy || uploadBusy || pendingSources || reviewBusy || analysisBusy
+	);
 	$: plan = data?.plan || null;
 	$: discussionState = data?.discussion_state || {
 		has_messages: false,
@@ -205,10 +247,19 @@
 		confirmed: false
 	};
 	$: canPlan = Boolean(
-		discussionState.confirmed && !discussionState.pending_question && !discussionState.generating
+		analysisCurrent &&
+		discussionState.confirmed &&
+		!discussionState.pending_question &&
+		!discussionState.generating
 	);
 	$: canApprove = Boolean(
-		plan && canPlan && !pendingSources && !failedSources && unconfirmedSources === 0 && !reviewError
+		analysisCurrent &&
+		plan &&
+		canPlan &&
+		!pendingSources &&
+		!failedSources &&
+		unconfirmedSources === 0 &&
+		!reviewError
 	);
 	$: processingPercent = (() => {
 		const active = sources.filter((source: any) => source.status === 'pending');
@@ -327,6 +378,7 @@
 		showErrors = true;
 		if (
 			validationErrors.length ||
+			!analysisCurrent ||
 			pendingSources ||
 			reviewBusy ||
 			uploadBusy ||
@@ -334,7 +386,20 @@
 		)
 			return;
 		const saved = await saveForm(false);
-		if (!saved) return;
+		if (!saved || !isPreparationAnalysisCurrent(data)) return;
+		if (analysisWarnings.length) {
+			showAnalysisWarning = true;
+			return;
+		}
+		await continueToDiscussion();
+	};
+
+	const continueToDiscussion = async () => {
+		showAnalysisWarning = false;
+		if (!isPreparationAnalysisCurrent(data)) {
+			toast.error('Данные изменились. Запустите анализ технологической документации ещё раз.');
+			return;
+		}
 		try {
 			stage = 'discussion';
 			await ensureDiscussionChat();
@@ -402,15 +467,24 @@
 	};
 
 	const runSourceReview = async () => {
-		if (reviewBusy) return;
-		reviewBusy = true;
+		if (analysisBusy || reviewBusy || uploadBusy || pendingSources || validationErrors.length)
+			return;
+		analysisBusy = true;
 		try {
+			await Promise.allSettled(Object.values(sourceUpdatePromises));
+			if (!(await saveForm(false))) return;
 			const res = await reviewChainPreparationSources(localStorage.token, preparation.id);
 			applyPreparation(res, { keepForm: true, keepStage: true });
+			if (!res?.data?.analysis_current) {
+				await refreshPreparation();
+				throw new Error(
+					'Исходные данные изменились во время анализа. Проверьте их и запустите анализ ещё раз.'
+				);
+			}
 		} catch (error) {
 			toast.error(formatError(error));
 		} finally {
-			reviewBusy = false;
+			analysisBusy = false;
 		}
 	};
 
@@ -429,17 +503,20 @@
 			};
 		}
 		try {
-			const res = await updateChainPreparationSource(
+			const request = updateChainPreparationSource(
 				localStorage.token,
 				preparation.id,
 				fileId,
 				payload
 			);
+			sourceUpdatePromises[fileId] = request;
+			const res = await request;
 			applyPreparation(res, { keepForm: true, keepStage: true });
 		} catch (error) {
 			toast.error(formatError(error));
 			if ('confirmed' in payload) await refreshPreparation().catch(() => {});
 		} finally {
+			delete sourceUpdatePromises[fileId];
 			const nextBusy = { ...sourceBusy };
 			delete nextBusy[fileId];
 			sourceBusy = nextBusy;
@@ -452,7 +529,6 @@
 	const removeSource = async (fileId: string) => {
 		sourceBusy = { ...sourceBusy, [fileId]: true };
 		try {
-			reviewBusy = true;
 			const res = await deleteChainPreparationSource(localStorage.token, preparation.id, fileId);
 			applyPreparation(res, { keepForm: true, keepStage: true });
 		} catch (error) {
@@ -461,7 +537,6 @@
 			const nextBusy = { ...sourceBusy };
 			delete nextBusy[fileId];
 			sourceBusy = nextBusy;
-			reviewBusy = false;
 		}
 	};
 
@@ -813,7 +888,7 @@
 								<button
 									type="button"
 									class="rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-700 transition hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
-									disabled={uploadBusy || reviewBusy}
+									disabled={uploadBusy || reviewBusy || analysisBusy}
 									on:click={() => fileInput?.click()}
 								>
 									{uploadBusy ? 'Загружаем…' : 'Прикрепить файлы'}
@@ -885,7 +960,7 @@
 											<button
 												type="button"
 												class="text-xs text-gray-400 transition hover:text-red-600 disabled:opacity-40"
-												disabled={sourceBusy[source.id] || reviewBusy}
+												disabled={sourceBusy[source.id] || reviewBusy || analysisBusy}
 												on:click={() => removeSource(source.id)}
 											>
 												Удалить
@@ -964,6 +1039,7 @@
 														? pendingConfirm[source.id]
 														: Boolean(source.confirmed)}
 													disabled={sourceBusy[source.id] ||
+														analysisBusy ||
 														source.status === 'pending' ||
 														source.status === 'error'}
 													on:change={(event) =>
@@ -977,6 +1053,7 @@
 												class="min-w-0 flex-1 rounded-lg border border-gray-200 bg-transparent px-2 py-1 text-xs outline-hidden focus:border-blue-400 dark:border-gray-700"
 												placeholder="Или напишите уточнение к разбору"
 												value={source.user_note || ''}
+												disabled={sourceBusy[source.id] || analysisBusy || reviewBusy}
 												on:change={(event) =>
 													updateSource(source.id, {
 														user_note: (event.currentTarget as HTMLInputElement).value
@@ -988,54 +1065,98 @@
 							</div>
 						{/if}
 
-						{#if sourceReview}
-							<div class="mt-4 rounded-xl bg-gray-50 p-3 text-xs dark:bg-gray-800/50">
-								<div class="flex flex-wrap items-center justify-between gap-2">
-									<span class="font-medium">Сверка источников</span>
-									{#if sourceReview.error}
-										<button
-											type="button"
-											class="text-blue-600 hover:underline disabled:opacity-50 dark:text-blue-300"
-											disabled={reviewBusy}
-											on:click={runSourceReview}
-										>
-											Повторить сверку
-										</button>
-									{/if}
-								</div>
-								{#if sourceReview.error}
-									<p class="mt-1 text-red-600 dark:text-red-400">
-										Сверка не выполнена: {sourceReview.error}
-									</p>
-								{:else}
-									{#if sourceReview.summary}
-										<p class="mt-1 leading-relaxed text-gray-600 dark:text-gray-300">
-											{sourceReview.summary}
-										</p>
-									{/if}
-									{#if (sourceReview.contradictions || []).length}
-										<div class="mt-2 text-amber-700 dark:text-amber-300">
-											<div class="font-medium">Противоречия:</div>
-											<ul class="mt-1 space-y-1">
-												{#each sourceReview.contradictions as item}
-													<li>• {typeof item === 'string' ? item : item.text}</li>
-												{/each}
-											</ul>
-										</div>
-									{/if}
-									{#if (sourceReview.gaps || []).length}
-										<div class="mt-2 text-gray-500 dark:text-gray-400">
-											<div class="font-medium">Пробелы и замечания:</div>
-											<ul class="mt-1 space-y-1">
-												{#each sourceReview.gaps as item}
-													<li>• {item}</li>
-												{/each}
-											</ul>
-										</div>
-									{/if}
-								{/if}
+						<div class="mt-4 rounded-xl bg-gray-50 p-3 text-xs dark:bg-gray-800/50">
+							<div class="flex flex-wrap items-center justify-between gap-2">
+								<span class="font-medium">Анализ технологической документации</span>
+								<span
+									class="rounded-full px-2 py-0.5 {analysisCurrent
+										? 'bg-green-100 text-green-700 dark:bg-green-950/50 dark:text-green-300'
+										: 'bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'}"
+								>
+									{analysisBusy
+										? 'выполняется'
+										: sourceReview?.error
+											? 'ошибка'
+											: analysisCurrent
+												? 'актуален'
+												: sourceReview
+													? 'устарел'
+													: 'не запускался'}
+								</span>
 							</div>
-						{/if}
+							{#if sourceReview?.error}
+								<p class="mt-2 text-red-600 dark:text-red-400">
+									Предыдущий анализ не выполнен: {sourceReview.error}
+								</p>
+							{:else if sourceReview?.summary}
+								<p class="mt-2 leading-relaxed text-gray-600 dark:text-gray-300">
+									{sourceReview.summary}
+								</p>
+								{#if (sourceReview.contradictions || []).length}
+									<div class="mt-2 text-amber-700 dark:text-amber-300">
+										<div class="font-medium">Расхождения:</div>
+										<ul class="mt-1 space-y-1">
+											{#each sourceReview.contradictions as item}
+												<li>• {typeof item === 'string' ? item : item.text}</li>
+											{/each}
+										</ul>
+									</div>
+								{/if}
+								{#if (sourceReview.gaps || []).length}
+									<div class="mt-2 text-gray-500 dark:text-gray-400">
+										<div class="font-medium">Пробелы и замечания:</div>
+										<ul class="mt-1 space-y-1">
+											{#each sourceReview.gaps as item}
+												<li>• {item}</li>
+											{/each}
+										</ul>
+									</div>
+								{/if}
+								{#if (sourceReview.checks || []).length}
+									<div class="mt-2 text-gray-500 dark:text-gray-400">
+										<div class="font-medium">Проверки:</div>
+										<ul class="mt-1 space-y-1">
+											{#each sourceReview.checks as item}
+												<li>• {item}</li>
+											{/each}
+										</ul>
+									</div>
+								{/if}
+							{:else}
+								<p class="mt-2 leading-relaxed text-gray-500 dark:text-gray-400">
+									Анализируйте заполненную форму, пользовательские уточнения и приложенные
+									документы. После любого изменения запустите анализ повторно.
+								</p>
+							{/if}
+							{#if !analysisCurrent && sourceReview && !sourceReview.error}
+								<p class="mt-2 text-amber-700 dark:text-amber-300">
+									Входные данные изменились. Обсуждение снова станет доступно после нового анализа.
+								</p>
+							{/if}
+							{#if validationErrors.length}
+								<p class="mt-2 text-red-600 dark:text-red-400">
+									Перед анализом заполните обязательные поля: {validationErrors.join(' ')}
+								</p>
+							{/if}
+							<button
+								type="button"
+								class="mt-3 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+								disabled={analysisBusy ||
+									reviewBusy ||
+									saving ||
+									uploadBusy ||
+									pendingSources ||
+									sourceUpdateBusy ||
+									validationErrors.length > 0}
+								on:click={runSourceReview}
+							>
+								{analysisBusy
+									? 'Анализируем…'
+									: sourceReview
+										? 'Запустить анализ заново'
+										: 'Запустить анализ'}
+							</button>
+						</div>
 					</div>
 
 					{#if showErrors && validationErrors.length}
@@ -1110,7 +1231,8 @@
 									</span>
 								{/if}
 								{#if reviewError}
-									<span class="text-red-600 dark:text-red-400">Сверка источников не выполнена.</span
+									<span class="text-red-600 dark:text-red-400"
+										>Анализ документации не выполнен.</span
 									>
 								{/if}
 							</p>
@@ -1182,7 +1304,8 @@
 								{/if}
 								{#if !canApprove}
 									<p class="text-[0.7rem] leading-relaxed text-gray-500 dark:text-gray-400">
-										Подтвердите разбор всех источников и убедитесь, что сверка источников выполнена.
+										Подтвердите разбор файлов и выполните актуальный анализ технологической
+										документации.
 									</p>
 								{/if}
 								<button
@@ -1247,8 +1370,12 @@
 				<div class="text-xs text-gray-400 dark:text-gray-500">
 					{#if saving}
 						Сохраняем черновик…
+					{:else if analysisBusy}
+						Анализируем технологическую документацию…
 					{:else if reviewBusy || uploadBusy || pendingSources}
-						Обрабатываем источники…
+						Обрабатываем данные…
+					{:else if !analysisCurrent}
+						Сначала запустите анализ текущих данных.
 					{:else}
 						Черновик сохраняется автоматически.
 					{/if}
@@ -1265,7 +1392,14 @@
 					<button
 						type="button"
 						class="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-						disabled={uploadBusy || reviewBusy || pendingSources}
+						disabled={!analysisCurrent ||
+							validationErrors.length > 0 ||
+							saving ||
+							uploadBusy ||
+							reviewBusy ||
+							pendingSources ||
+							failedSources ||
+							sourceUpdateBusy}
 						on:click={startDiscussion}
 					>
 						Обсудить подробнее →
@@ -1275,6 +1409,57 @@
 		{/if}
 	{/if}
 </div>
+
+{#if showAnalysisWarning}
+	<div
+		class="fixed inset-0 z-[10000] flex items-center justify-center bg-black/40 p-4"
+		role="presentation"
+		on:click|self={() => (showAnalysisWarning = false)}
+	>
+		<div
+			class="flex max-h-[85dvh] w-full max-w-xl flex-col rounded-2xl bg-white text-gray-900 shadow-2xl dark:bg-gray-900 dark:text-gray-100"
+			role="dialog"
+			aria-modal="true"
+			aria-labelledby="preparation-analysis-warning-title"
+		>
+			<div class="border-b border-gray-100 px-5 py-4 dark:border-gray-800">
+				<h2 id="preparation-analysis-warning-title" class="text-sm font-semibold">
+					В анализе есть замечания
+				</h2>
+				<p class="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+					Рекомендуем дополнить исходные данные, проверить расхождения и подтвердить разбор файлов,
+					затем запустить анализ повторно. Можно продолжить обсуждение и сейчас.
+				</p>
+			</div>
+			<ul
+				class="min-h-0 space-y-2 overflow-y-auto px-5 py-4 text-xs text-amber-800 dark:text-amber-200"
+			>
+				{#each analysisWarnings as warning}
+					<li class="rounded-lg bg-amber-50 px-3 py-2 dark:bg-amber-950/40">{warning}</li>
+				{/each}
+			</ul>
+			<div
+				class="flex flex-wrap justify-end gap-2 border-t border-gray-100 px-5 py-3 dark:border-gray-800"
+			>
+				<button
+					type="button"
+					class="rounded-lg border border-gray-200 px-3 py-2 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
+					on:click={() => (showAnalysisWarning = false)}
+				>
+					Вернуться к данным
+				</button>
+				<button
+					type="button"
+					class="rounded-lg bg-blue-600 px-3 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+					disabled={discussionBusy}
+					on:click={continueToDiscussion}
+				>
+					{discussionBusy ? 'Открываем чат…' : 'Продолжить обсуждение'}
+				</button>
+			</div>
+		</div>
+	</div>
+{/if}
 
 {#if cadTreeSource}
 	<div
