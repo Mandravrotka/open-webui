@@ -480,6 +480,7 @@ async def _run_model(
     *,
     max_tokens: int = 4000,
     task: str = 'chain_preparation',
+    reasoning: bool = True,
 ) -> str:
     from open_webui.utils.chat import generate_chat_completion
     from open_webui.utils.payload import apply_params_to_form_data
@@ -495,7 +496,7 @@ async def _run_model(
         'model': CHAIN_PREPARATION_MODEL,
         'messages': messages,
         'stream': False,
-        'reasoning': {'enabled': True},
+        'reasoning': {'enabled': reasoning},
         'metadata': {
             **(getattr(request.state, 'metadata', {}) or {}),
             'task': task,
@@ -637,6 +638,7 @@ async def review_sources(
         [{'role': 'user', 'content': prompt}],
         max_tokens=3000,
         task='chain_preparation_sources_review',
+        reasoning=False,
     )
     parsed = _extract_json(text)
     if parsed is None:
@@ -651,6 +653,7 @@ async def review_sources(
             ],
             max_tokens=3000,
             task='chain_preparation_sources_review_retry',
+            reasoning=False,
         )
         parsed = _extract_json(retry)
     if parsed is None:
