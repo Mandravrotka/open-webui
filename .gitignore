@@ -311,3 +311,6 @@ cypress/videos
 cypress/screenshots
 .vscode/settings.json
 .cptr
+# Domain assets bundled with the chain assistant
+!chain/instance/
+!chain/instance/**

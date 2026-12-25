@@ -1,0 +1,80 @@
+{
+  "tools": [
+    {
+      "id": "cad_analyzer",
+      "name": "cad_analyzer",
+      "description": "Детерминированный парсинг STEP/IGES. Извлекает имена деталей (декодирование кириллицы), структуру сборки с количеством, плотность/материал, габариты, топологию. Возвращает JSON.",
+      "meta": {
+        "description": "Детерминированный парсинг STEP/IGES. Извлекает имена деталей (декодирование кириллицы), структуру сборки с количеством, плотность/материал, габариты, топологию. Возвращает JSON.",
+        "manifest": {
+          "title": "CAD Analyzer",
+          "description": "Детерминированный парсинг STEP/IGES. Извлекает имена деталей (декодирование кириллицы), структуру сборки с количеством, плотность и имя материала по КАЖДОЙ детали (факты из файла), габариты, топологию. Тип материала не назначает. Возвращает JSON.",
+          "version": "1.1.0",
+          "required_open_webui_version": "0.12.0"
+        }
+      }
+    },
+    {
+      "id": "chain_state",
+      "name": "Chain State",
+      "description": "Состояние цикла и реестр цепочки в базе инстанса",
+      "meta": {
+        "description": "Состояние цикла и реестр цепочки в базе инстанса",
+        "manifest": {
+          "title": "Chain State",
+          "description": "Состояние исследовательского цикла и реестр кооперационной цепочки в базе данных инстанса (таблицы chain_state, chain_part, chain_candidate в webui.db). Кандидаты-производители по каждой операции хранятся отдельно от состояния. Доступно и модели через эти инструменты, и внешним скриптам через SQL.",
+          "version": "0.1.0",
+          "required_open_webui_version": "0.12.0"
+        }
+      }
+    },
+    {
+      "id": "generate_chain_diagram",
+      "name": "Cooperation Chain Visualizer",
+      "description": "Generates interactive Mermaid diagrams for cooperation chains with export and editing capabilities",
+      "meta": {
+        "description": "Generates interactive Mermaid diagrams for cooperation chains with export and editing capabilities",
+        "manifest": {
+          "title": "Cooperation Chain Visualizer (D3.js Pro)",
+          "description": "Renders cooperation chain as a professional interactive pipeline diagram (D3.js) in Open WebUI design language. Full-height, draggable nodes, zoom/pan, dark mode.",
+          "version": "3.0.0",
+          "required_open_webui_version": "0.12.0"
+        }
+      }
+    }
+  ],
+  "skills": [
+    {
+      "id": "-",
+      "name": "Исследовательский цикл",
+      "description": "Исследовательский цикл",
+      "meta": {
+        "i18n": {},
+        "tags": []
+      },
+      "is_active": true
+    },
+    {
+      "id": "gost-chain",
+      "name": "ГОСТ-подтверждение и сборка цепочки",
+      "description": "Извлечение материала, техпроцесса и требований из базы ГОСТов, подтверждение каждого этапа, подбор подрядчиков и сборка итоговой кооперационной цепочки.",
+      "meta": {
+        "i18n": {},
+        "tags": []
+      },
+      "is_active": true
+    }
+  ],
+  "knowledge": [
+    {
+      "source_id": "feb8fc74-043f-48cd-a2a4-aa86fdf06415",
+      "name": "ГОСТы",
+      "description": "госты"
+    },
+    {
+      "source_id": "a660b0f9-da60-40c0-9c1e-d7c55f79f81e",
+      "name": "Предприятия-подрядчики",
+      "description": "Предприятия-подрядчики для построение кооперационной цепочки по технологической документации"
+    }
+  ]
+}

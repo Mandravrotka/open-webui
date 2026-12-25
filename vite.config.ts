@@ -4,7 +4,7 @@ import { resolveBuildInfo } from './scripts/build-info.js';
 
 import { viteStaticCopy } from 'vite-plugin-static-copy';
 
-const backendTarget = process.env.WEBUI_BACKEND_URL || 'http://localhost:8080';
+const backendTarget = process.env.WEBUI_BACKEND_URL || 'http://127.0.0.1:8080';
 const buildInfo = resolveBuildInfo();
 
 export default defineConfig({

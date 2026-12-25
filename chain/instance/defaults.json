@@ -1,0 +1,50 @@
+{
+  "_комментарий": "Глобальные значения по умолчанию для ВСЕХ моделей инстанса. Применяются командой: python scripts/sync.py defaults",
+  "_зачем": "Чтобы инструменты, скиллы и базы знаний подключались к любому чату у любого пользователя без ручной привязки. Промпт здесь же, в default_params.system, действует для любой модели.",
+  "metadata": {
+    "toolIds": [
+      "cad_analyzer",
+      "generate_chain_diagram",
+      "chain_state"
+    ],
+    "skillIds": [
+      "-",
+      "gost-chain"
+    ],
+    "knowledge": [
+      {
+        "type": "collection",
+        "id": "a660b0f9-da60-40c0-9c1e-d7c55f79f81e",
+        "name": "Предприятия-подрядчики"
+      },
+      {
+        "type": "collection",
+        "id": "feb8fc74-043f-48cd-a2a4-aa86fdf06415",
+        "name": "ГОСТы"
+      }
+    ],
+    "builtinTools": {
+      "time": true,
+      "user_input": true,
+      "knowledge": true,
+      "files": true,
+      "skills": true,
+      "subagents": true,
+      "notes": true,
+      "tasks": false,
+      "memory": false,
+      "chats": false,
+      "channels": false,
+      "notifications": false,
+      "web_search": false,
+      "image_generation": false,
+      "code_interpreter": false,
+      "automations": false,
+      "calendar": false
+    }
+  },
+  "prompt_file": "prompt/system_prompt.md",
+  "params": {
+    "max_tokens": 8192
+  }
+}
